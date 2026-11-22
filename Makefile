@@ -77,6 +77,7 @@ install: seiza
 	install -Dm644 scripts/seiza-wonder.desktop $(PREFIX)/share/applications/seiza-wonder.desktop
 	install -Dm755 satellites/target/release/seiza-hh $(PREFIX)/bin/seiza-hh
 	install -Dm755 satellites/target/release/seiza-sleep $(PREFIX)/bin/seiza-sleep
+	install -Dm755 satellites/target/release/seiza-polkit $(PREFIX)/bin/seiza-polkit
 	install -Dm644 portals/seiza-portals.conf $(HOME)/.config/xdg-desktop-portal/seiza-portals.conf
 	test -e $(HOME)/.config/xdg-desktop-portal-wlr/config || install -Dm644 portals/xdpw.conf $(HOME)/.config/xdg-desktop-portal-wlr/config
 	install -Dm755 scripts/seiza-update $(PREFIX)/bin/seiza-update
