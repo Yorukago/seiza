@@ -129,7 +129,8 @@ fn upgrade() {
     std::thread::spawn(move || seiza_common::command(&line));
 }
 
-// shortcut: one playerctl spawn a second; switch to `playerctl --follow` if it ever shows in a profile.
+// shortcut: one playerctl spawn a second while something plays (the progress bar needs it), one in five otherwise; a player started
+// elsewhere shows up within 5 s. Switch to `playerctl --follow` plus a local clock for the position if that is ever too slow.
 fn read_media() -> Vec<Media> {
     let out = std::process::Command::new("playerctl").args(["-a", "metadata", "--format", MEDIA_FORMAT]).output();
     out.map(|o| parse_media(&String::from_utf8_lossy(&o.stdout))).unwrap_or_default()
@@ -163,6 +164,7 @@ struct Widgets {
     configured: bool,
     shown: String,
     cpu_prev: Option<(u64, u64)>,
+    ticks: u32,
     states: Receiver<seiza_common::State>,
     feeds: std::sync::Arc<std::sync::Mutex<Feeds>>,
     ui: Ui,
@@ -218,7 +220,8 @@ impl Widgets {
         };
         self.cpu_prev = counters;
         self.ui.set_pulse(Pulse { cpu, ram: read_ram_pct(), temp: read_temp(), load: read_load() });
-        if self.ui.cards.iter().any(|c| c == "media") {
+        self.ticks = self.ticks.wrapping_add(1);
+        if self.ui.cards.iter().any(|c| c == "media") && (self.ticks.is_multiple_of(5) || self.ui.players.iter().any(|m| m.playing)) {
             self.ui.set_media(read_media());
         }
         {
@@ -442,6 +445,7 @@ fn main() {
         configured: false,
         shown: String::new(),
         cpu_prev: read_cpu_counters(),
+        ticks: 0,
         states,
         feeds,
         ui,

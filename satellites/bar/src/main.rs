@@ -116,13 +116,21 @@ struct Polled {
 /// Reads every 2 s, or soon after a poke (something changed the volume); returns the poke end.
 fn spawn_poller(cell: Arc<Mutex<Option<Polled>>>) -> mpsc::Sender<()> {
     let (poke, poked) = mpsc::channel::<()>();
-    thread::spawn(move || loop {
-        let p = Polled { volume: read_volume("@DEFAULT_AUDIO_SINK@"), mic: read_volume("@DEFAULT_AUDIO_SOURCE@"), media: read_media(), net: read_net(), bt: read_bt(), unread: seiza_common::notes::unread() };
-        *cell.lock().unwrap() = Some(p);
-        match poked.recv_timeout(Duration::from_secs(2)) {
-            Ok(()) => thread::sleep(Duration::from_millis(80)), // let the wpctl that caused the poke finish
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+    thread::spawn(move || {
+        let mut n = 0u32;
+        let (mut net, mut bt) = ("", false);
+        loop {
+            if n.is_multiple_of(5) { // network and bluetooth hardly change: every 10 s, not every 2 s
+                (net, bt) = (read_net(), read_bt());
+            }
+            n += 1;
+            let p = Polled { volume: read_volume("@DEFAULT_AUDIO_SINK@"), mic: read_volume("@DEFAULT_AUDIO_SOURCE@"), media: read_media(), net, bt, unread: seiza_common::notes::unread() };
+            *cell.lock().unwrap() = Some(p);
+            match poked.recv_timeout(Duration::from_secs(2)) {
+                Ok(()) => thread::sleep(Duration::from_millis(80)), // let the wpctl that caused the poke finish
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
         }
     });
     poke
