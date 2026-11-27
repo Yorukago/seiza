@@ -463,6 +463,8 @@ void ghost_start(struct tinywl_toplevel *tl);
 void publish_state(struct tinywl_server *server);
 void reset_cursor_mode(struct tinywl_server *server);
 void tl_set_fullscreen(struct tinywl_toplevel *tl, bool on);
+void tl_close(struct tinywl_toplevel *tl);
+int reap_children(int signo, void *data);
 void tl_set_size(struct tinywl_toplevel *tl, int w, int h);
 void layout_toplevel(struct tinywl_toplevel *tl);
 void tl_set_maximized(struct tinywl_toplevel *tl, bool on);
