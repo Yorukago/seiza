@@ -6,12 +6,12 @@ float BORDER_FOCUSED[4], BORDER_IDLE[4], GLOW_FOCUSED[4];
 
 /* One part of ~/.config/seiza/seiza.kdl ("motion", "frame", "keys", "autostart") in the old flat
  * file format, from `seiza-conf export`, which also logs mistakes in the file to stderr. NULL when
- * there is no seiza.kdl or it says nothing about that part. Parsed after the old file, so it wins. */
+ * there is no seiza.kdl or it says nothing about that part. Killed after 2 s, so a stuck seiza-conf cannot freeze the compositor. Parsed after the old file, so it wins. */
 char *cfg_kdl(const struct tinywl_server *server, const char *part) {
 	static char text[65536];
-	char path[512], cmd[64];
+	char path[512], cmd[96];
 	snprintf(path, sizeof(path), "%s/seiza.kdl", server->cfg_dir);
-	snprintf(cmd, sizeof(cmd), "seiza-conf export %s", part);
+	snprintf(cmd, sizeof(cmd), "timeout 2 seiza-conf export %s", part);
 	FILE *p = access(path, R_OK) == 0 ? popen(cmd, "r") : NULL;
 	if (!p) {
 		return NULL;
@@ -19,6 +19,9 @@ char *cfg_kdl(const struct tinywl_server *server, const char *part) {
 	size_t n = fread(text, 1, sizeof(text) - 1, p);
 	pclose(p);
 	text[n] = '\0';
+	if (n == sizeof(text) - 1) {
+		wlr_log(WLR_ERROR, "seiza: seiza.kdl \"%s\" is longer than %zu bytes, the rest is ignored", part, sizeof(text) - 1);
+	}
 	return n ? text : NULL;
 }
 

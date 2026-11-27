@@ -47,12 +47,9 @@ static void conn_close(struct conn *c) {
  * (a subscriber that does not read is dropped, never waited for). */
 static bool send_line(struct conn *c, const char *line) {
 	size_t n = strlen(line);
-	char *buf = malloc(n + 1);
-	memcpy(buf, line, n);
-	buf[n] = '\n';
-	ssize_t w = send(c->fd, buf, n + 1, MSG_NOSIGNAL | MSG_DONTWAIT);
-	free(buf);
-	return w == (ssize_t)(n + 1);
+	struct iovec v[2] = {{(void *)line, n}, {"\n", 1}};
+	struct msghdr m = {.msg_iov = v, .msg_iovlen = 2};
+	return sendmsg(c->fd, &m, MSG_NOSIGNAL | MSG_DONTWAIT) == (ssize_t)(n + 1);
 }
 
 void ipc_publish(const char *json) {
@@ -126,6 +123,10 @@ static int accept_ready(int fd, uint32_t mask, void *data) {
 		return 0;
 	}
 	struct conn *c = calloc(1, sizeof(*c));
+	if (!c) {
+		close(cfd);
+		return 0;
+	}
 	c->fd = cfd;
 	c->src = wl_event_loop_add_fd(g_loop, cfd, WL_EVENT_READABLE, conn_readable, c);
 	return 0;

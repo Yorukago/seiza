@@ -350,17 +350,23 @@ void server_new_xdg_popup(struct wl_listener *listener, void *data) {
 	struct wlr_xdg_popup *xdg_popup = data;
 
 	struct tinywl_popup *popup = calloc(1, sizeof(*popup));
+	if (!popup) {
+		wlr_xdg_popup_destroy(xdg_popup);
+		return;
+	}
 	popup->xdg_popup = xdg_popup;
 
-	/* We must add xdg popups to the scene graph so they get rendered. The
-	 * wlroots scene graph provides a helper for this, but to use it we must
-	 * provide the proper parent scene node of the xdg popup. To enable this,
-	 * we always set the user data field of xdg_surfaces to the corresponding
-	 * scene node. */
-	struct wlr_xdg_surface *parent = wlr_xdg_surface_try_from_wlr_surface(xdg_popup->parent);
-	struct wlr_layer_surface_v1 *lparent = wlr_layer_surface_v1_try_from_wlr_surface(xdg_popup->parent);
-	assert(parent != NULL || lparent != NULL); /* popups of layer surfaces (menus, tooltips) hang off the layer's tree */
-	struct wlr_scene_tree *parent_tree = parent ? parent->data : lparent->data;
+	/* We must add xdg popups to the scene graph so they get rendered: they hang off the scene
+	 * node of their parent (set as the user data of xdg surfaces, and of layer surfaces for menus
+	 * and tooltips). A client can send a popup with no parent: refuse it rather than abort. */
+	struct wlr_xdg_surface *parent = xdg_popup->parent ? wlr_xdg_surface_try_from_wlr_surface(xdg_popup->parent) : NULL;
+	struct wlr_layer_surface_v1 *lparent = xdg_popup->parent ? wlr_layer_surface_v1_try_from_wlr_surface(xdg_popup->parent) : NULL;
+	struct wlr_scene_tree *parent_tree = parent ? parent->data : lparent ? lparent->data : NULL;
+	if (!parent_tree) {
+		free(popup);
+		wlr_xdg_popup_destroy(xdg_popup);
+		return;
+	}
 	xdg_popup->base->data = wlr_scene_xdg_surface_create(parent_tree, xdg_popup->base);
 
 	popup->commit.notify = xdg_popup_commit;
