@@ -136,7 +136,8 @@ impl Page for Oc {
         let cw = (w - GAP * (cols - 1) as f32) / cols as f32;
 
         // what each card says, as lines: (key, wrapped value lines), and how tall the card is
-        let laid: Vec<(Vec<(String, Vec<String>)>, f32)> = self
+        type Lines = Vec<(String, Vec<String>)>;
+        let laid: Vec<(Lines, f32)> = self
             .cards
             .iter()
             .map(|card| {

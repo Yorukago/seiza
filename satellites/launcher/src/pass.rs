@@ -234,6 +234,7 @@ impl PassUi {
         "•".repeat(self.typed.chars().count())
     }
 
+    #[cfg(test)]
     pub fn unlocked(&self) -> bool {
         self.unlocked
     }

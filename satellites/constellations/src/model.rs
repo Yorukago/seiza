@@ -56,11 +56,11 @@ impl View {
         canvas.0 / self.w
     }
 
-    pub fn to_canvas(&self, wx: f64, wy: f64, canvas: (f64, f64)) -> (f64, f64) {
+    pub fn to_canvas(self, wx: f64, wy: f64, canvas: (f64, f64)) -> (f64, f64) {
         ((wx - self.x) * self.scale(canvas), (wy - self.y) * self.scale(canvas))
     }
 
-    pub fn to_world(&self, cx: f64, cy: f64, canvas: (f64, f64)) -> (f64, f64) {
+    pub fn to_world(self, cx: f64, cy: f64, canvas: (f64, f64)) -> (f64, f64) {
         (self.x + cx / self.scale(canvas), self.y + cy / self.scale(canvas))
     }
 

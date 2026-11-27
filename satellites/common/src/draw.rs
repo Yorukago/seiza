@@ -217,7 +217,7 @@ impl Canvas {
         for py in y0..y1 {
             let dy = (py as f32 + 0.5 - cy).abs() - hh;
             let row = &mut self.px[py * self.w..(py + 1) * self.w];
-            for px in x0..x1 {
+            for (px, dst) in row.iter_mut().enumerate().take(x1).skip(x0) {
                 let dx = (px as f32 + 0.5 - cx).abs() - hw;
                 // distance to the rounded box's edge, negative inside; only a corner needs the square root
                 let d = if dx > 0.0 && dy > 0.0 { dx.hypot(dy) - r } else { dx.max(dy) - r };
@@ -226,7 +226,6 @@ impl Canvas {
                     continue;
                 }
                 let a = (a8 as f32 * cover + 0.5) as u32;
-                let dst = &mut row[px];
                 if a >= 255 {
                     *dst = 0xFF00_0000 | col[0] << 16 | col[1] << 8 | col[2];
                 } else if a > 0 {

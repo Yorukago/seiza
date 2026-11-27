@@ -229,7 +229,7 @@ impl Thread {
         let p = palette();
         let line: Vec<(f32, f32)> = (0..=(self.n + 1) * 10).map(|k| self.at(-1.0 + k as f32 / 10.0)).collect();
         cv.polyline(&line, 1.3, rgba(p.star, 0.5));
-        for i in 0..self.n {
+        for (i, label) in labels.iter().enumerate().take(self.n) {
             let (x, y) = self.star(i);
             let near = (1.0 - (i as f32 - pos).abs()).max(0.0); // 1 on the big star, 0 a page away
             let lift = if hover == Some(i) { 0.25 } else { 0.0 };
@@ -239,8 +239,8 @@ impl Thread {
                 cv.round_rect(x - r * 1.5, y - r * 1.5, r * 3.0, r * 3.0, r * 1.5, rgba(p.star, 0.08 * near));
             }
             cv.sparkle(x, y, r, rgba(p.star, (0.7 + 0.3 * near + lift).min(1.0)));
-            let w = font.width(labels[i]);
-            font.draw(cv, x - w / 2.0, y + 26.0, labels[i], rgba(p.text, 0.5 + 0.45 * near + 0.25 * lift));
+            let w = font.width(label);
+            font.draw(cv, x - w / 2.0, y + 26.0, label, rgba(p.text, 0.5 + 0.45 * near + 0.25 * lift));
         }
     }
 }

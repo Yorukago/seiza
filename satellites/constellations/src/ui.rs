@@ -302,12 +302,8 @@ impl Ui {
     pub fn type_text(&mut self, s: &str) {
         match self.focus {
             Some(Field::Template) => self.name.extend(s.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').take(31usize.saturating_sub(self.name.len()))),
-            Some(Field::Star) => {
-                if self.star_name.len() + s.len() < 32 {
-                    self.star_name.push_str(s);
-                }
-            }
-            None => {}
+            Some(Field::Star) if self.star_name.len() + s.len() < 32 => self.star_name.push_str(s),
+            _ => {}
         }
     }
 
@@ -346,6 +342,7 @@ impl Ui {
         self.t17.draw(cv, x + r.2 / 2.0 - tw / 2.0, y + r.3 / 2.0 + 6.0, label, if lit { rgba(p.sky, 1.0) } else { rgba(p.text, 0.9) });
     }
 
+    #[allow(clippy::too_many_arguments)] // a layout helper: every argument is a different thing
     fn field(&mut self, cv: &mut Canvas, r: R, ox: f32, oy: f32, text: &str, placeholder: &str, focused: bool) {
         let p = palette();
         let (x, y) = (ox + r.0, oy + r.1);
@@ -363,7 +360,7 @@ impl Ui {
         let p = palette();
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let len = dx.hypot(dy).max(1.0);
-        let bend = len * (0.06 + (seed % 4) as f32 * 0.015) * if seed % 2 == 0 { 1.0 } else { -1.0 };
+        let bend = len * (0.06 + (seed % 4) as f32 * 0.015) * if seed.is_multiple_of(2) { 1.0 } else { -1.0 };
         let ctrl = ((a.0 + b.0) / 2.0 - dy / len * bend, (a.1 + b.1) / 2.0 + dx / len * bend);
         for pass in 0..2 {
             let steps = (len / 1.6).ceil() as i32;

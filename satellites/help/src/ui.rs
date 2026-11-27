@@ -157,8 +157,10 @@ fn shown(k: &str) -> &str {
 }
 
 /// The keys page's items as (group, [(keys, what)]).
-fn key_groups(keys: &[Item]) -> Vec<(&str, Vec<(&[String], &str)>)> {
-    let mut groups: Vec<(&str, Vec<(&[String], &str)>)> = vec![];
+type KeyGroup<'a> = (&'a str, Vec<(&'a [String], &'a str)>);
+
+fn key_groups(keys: &[Item]) -> Vec<KeyGroup<'_>> {
+    let mut groups: Vec<KeyGroup> = vec![];
     for it in keys {
         match it {
             Item::Head(g) => groups.push((g, vec![])),
@@ -785,7 +787,9 @@ mod tests {
     }
 
     /// A Ui with a Probe as its last page, fitted to 1920x1080; returns it, the probe's page number and its records.
-    fn ui_with_probe() -> (Ui, usize, std::rc::Rc<std::cell::RefCell<Vec<(f32, f32, bool)>>>, std::rc::Rc<std::cell::Cell<u32>>) {
+    type UiProbe = (Ui, usize, std::rc::Rc<std::cell::RefCell<Vec<(f32, f32, bool)>>>, std::rc::Rc<std::cell::Cell<u32>>);
+
+    fn ui_with_probe() -> UiProbe {
         let (seen, ticks) = (Default::default(), Default::default());
         let mut ui = Ui::new();
         ui.extra.push(Box::new(Probe { seen: std::rc::Rc::clone(&seen), ticks: std::rc::Rc::clone(&ticks) }));

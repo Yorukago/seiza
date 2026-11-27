@@ -313,7 +313,8 @@ fn layout(view: &[(String, Vec<&Row>)], t15: &mut Text, t13: &mut Text, thumb: b
     let col_w = (cw - GAP * (cols - 1) as f32) / cols as f32;
     let inner = col_w - 2.0 * INNER;
     // per row: (control under the words, its height, control size, hint lines)
-    let shapes: Vec<Vec<(bool, f32, (f32, f32), Vec<String>)>> = view
+    type Shape = (bool, f32, (f32, f32), Vec<String>);
+    let shapes: Vec<Vec<Shape>> = view
         .iter()
         .map(|(_, rows)| {
             rows.iter()

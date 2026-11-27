@@ -938,8 +938,8 @@ impl Ui {
         let Job::Done(l) = self.lyrics.clone_done() else { return };
         match l.current(self.st.pos as f32) {
             Some(cur) => {
-                for i in cur.saturating_sub(4)..(cur + 5).min(l.lines.len()) {
-                    let (d, text) = ((i as isize - cur as isize).unsigned_abs(), &l.lines[i].1);
+                for (i, line) in l.lines.iter().enumerate().take(cur + 5).skip(cur.saturating_sub(4)) {
+                    let (d, text) = ((i as isize - cur as isize).unsigned_abs(), &line.1);
                     let base = g.lyric_mid + line_offset(cur, i);
                     if text.is_empty() || base < top || d > 3 {
                         continue;

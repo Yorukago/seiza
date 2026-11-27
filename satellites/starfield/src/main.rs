@@ -164,6 +164,7 @@ fn add(px: &mut u32, c: [f32; 3], a: f32) {
     *px = 0xFF00_0000 | (r.min(255.0) as u32) << 16 | (g.min(255.0) as u32) << 8 | b.min(255.0) as u32;
 }
 
+#[allow(clippy::too_many_arguments)] // a pixel routine: position, size, colour and look
 fn glow(frame: &mut [u32], w: usize, h: usize, x: f32, y: f32, r: f32, c: [f32; 3], a: f32, rays: bool) {
     let reach = if rays { r * 5.0 } else { r * 2.5 };
     let (x0, x1) = ((x - reach).floor().max(0.0) as usize, ((x + reach).ceil() as usize).min(w.saturating_sub(1)));
