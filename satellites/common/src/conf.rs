@@ -29,6 +29,7 @@ const fn o(section: &'static str, key: &'static str, kind: Kind, default: &'stat
 use Kind::{Flag, Num, Pick, Text};
 
 pub const SECTIONS: &[(&str, &str)] = &[
+    ("keyboard", "the keyboard layout"),
     ("look", "colors and the clock"),
     ("window", "the frame around every window"),
     ("bar", "what the bar says"),
@@ -46,6 +47,7 @@ pub const SECTIONS: &[(&str, &str)] = &[
 ];
 
 pub const OPTS: &[Opt] = &[
+    o("keyboard", "layout", Text, "", "xkb layout, like pt, us, br or de; empty uses XKB_DEFAULT_LAYOUT, else us. The variable wins over this when set"),
     o("look", "wallpaper", Text, "", "picture the palette is borrowed from (wallust reads it)"),
     o("look", "slideshow", Num(0.0, 1440.0), "0", "minutes between pictures: the next one in the wallpaper's folder recolors the sky; 0 is off"),
     o("look", "font", Text, "Maple Mono NF", "font family for every satellite; one fontconfig does not know falls back to the system sans"),

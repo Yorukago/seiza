@@ -160,6 +160,7 @@ struct tinywl_server {
 	struct wl_list unmanaged; /* struct xunmanaged */
 	struct wlr_scene_tree *xtop; /* in the canvas, raised above the windows: where those menus draw */
 	int idle_dim, idle_lock, idle_off; /* seconds without input until the screen dims / seiza-lock / screens off; 0 = never. From seiza.kdl */
+	char kb_layout[32]; /* keyboard { layout } from seiza.kdl; "" = whatever xkb picks (XKB_DEFAULT_LAYOUT, else us) */
 	int panel_corner, panel_dwell; /* hot corner that opens seiza-panel: 0 off, 1 top-right, 2 top-left, 3 bottom-right, 4 bottom-left; dwell in ms. From seiza.kdl */
 	struct wlr_idle_inhibit_manager_v1 *idle_inhibit; /* a client holding an inhibitor (a video) keeps the screen awake */
 	struct wlr_scene_rect *dim_rect;
@@ -388,6 +389,7 @@ void keys_dump(const struct keymap_cfg *k);
 void keys_load(struct tinywl_server *server);
 void autostart(struct tinywl_server *server);
 int op_reload_config(void *ud);
+void keyboard_cfg_load(struct tinywl_server *server);
 int reload_timer_fired(void *ud);
 int config_changed(int fd, uint32_t mask, void *ud);
 void watch_config(struct tinywl_server *server);
@@ -395,14 +397,14 @@ void watch_config(struct tinywl_server *server);
 void tile_star(struct tinywl_server *server, struct star *s);
 void frames_all(struct tinywl_server *server);
 void update_border(struct tinywl_toplevel *tl);
-
-
 void frame_fit(struct wlr_scene_rect *border, struct wlr_scene_shadow *glow, const struct wlr_box *g,
 		double z, bool shown, bool focused, float a);
 void screen_center(struct tinywl_server *server, double *x, double *y);
 void persist_startup(struct tinywl_server *server);
 bool star_tiled(const struct star *s);
 #define STAR_HIT 24 /* screen px: how close a click must be to a star's dot */
+
+
 
 
 

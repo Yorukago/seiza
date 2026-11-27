@@ -29,7 +29,8 @@ make clipboard       # same, with the host clipboard shared
 make test            # satellite unit tests (cargo test)
 ```
 
-Override the keyboard layout for the nested session with `make run LAYOUT=us`.
+Set the keyboard layout with `keyboard { layout "us" }` in `~/.config/seiza/seiza.kdl` (without it, seiza
+uses `XKB_DEFAULT_LAYOUT`, else the system default). For the nested session, `make run LAYOUT=us` wins over the file.
 
 ## Install
 

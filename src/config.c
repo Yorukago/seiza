@@ -313,8 +313,31 @@ void autostart(struct tinywl_server *server) {
 	}
 }
 
+/* The keyboard layout from seiza.kdl, applied to the keyboards already plugged in when it changed (so a
+ * `seiza keymap` switch is not undone by every save). XKB_DEFAULT_LAYOUT, when set, wins over the file. */
+void keyboard_cfg_load(struct tinywl_server *server) {
+	char old[sizeof(server->kb_layout)];
+	memcpy(old, server->kb_layout, sizeof(old));
+	server->kb_layout[0] = '\0';
+	char *kdl = getenv("XKB_DEFAULT_LAYOUT") ? NULL : cfg_kdl(server, "keyboard");
+	const char *l = kdl ? strstr(kdl, "layout=") : NULL;
+	if (l) {
+		sscanf(l, "layout=%31[^\n]", server->kb_layout);
+	}
+	if (!strcmp(old, server->kb_layout) || !server->keyboards.next) { /* no keyboards yet at startup */
+		return;
+	}
+	struct tinywl_keyboard *k;
+	wl_list_for_each(k, &server->keyboards, link) {
+		if (keyboard_set_layout(k->wlr_keyboard, server->kb_layout[0] ? server->kb_layout : NULL) != 0) {
+			wlr_log(WLR_ERROR, "seiza: unknown keyboard layout \"%s\", keeping the old one", server->kb_layout);
+		}
+	}
+}
+
 int op_reload_config(void *ud) {
 	struct tinywl_server *server = ud;
+	keyboard_cfg_load(server);
 	keys_load(server);
 	rules_load(server);
 	tile_load(server);

@@ -79,8 +79,10 @@ void server_new_keyboard(struct tinywl_server *server,
 	keyboard->server = server;
 	keyboard->wlr_keyboard = wlr_keyboard;
 
-	const char *layout = getenv("XKB_DEFAULT_LAYOUT");
-	keyboard_set_layout(wlr_keyboard, layout ? layout : "pt");
+	/* An unknown layout would leave the keyboard without a keymap, so fall back to xkb's own default. */
+	if (keyboard_set_layout(wlr_keyboard, server->kb_layout[0] ? server->kb_layout : NULL) != 0) {
+		keyboard_set_layout(wlr_keyboard, NULL);
+	}
 	wlr_keyboard_set_repeat_info(wlr_keyboard, 25, 600);
 
 	/* Here we set up listeners for keyboard events. */

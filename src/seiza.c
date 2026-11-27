@@ -907,6 +907,7 @@ int main(int argc, char *argv[]) {
 	/* Start in star 0: its territory is centered so the default camera
 	 * (0,0) already looks at it on a 1920x1080 screen. */
 	persist_startup(&server);
+	keyboard_cfg_load(&server);
 	keys_load(&server);
 	rules_load(&server);
 	tile_load(&server);
