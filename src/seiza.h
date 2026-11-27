@@ -397,6 +397,12 @@ void frames_all(struct tinywl_server *server);
 void update_border(struct tinywl_toplevel *tl);
 
 
+void frame_fit(struct wlr_scene_rect *border, struct wlr_scene_shadow *glow, const struct wlr_box *g,
+		double z, bool shown, bool focused, float a);
+void screen_center(struct tinywl_server *server, double *x, double *y);
+void persist_startup(struct tinywl_server *server);
+bool star_tiled(const struct star *s);
+#define STAR_HIT 24 /* screen px: how close a click must be to a star's dot */
 
 
 
