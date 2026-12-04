@@ -1,0 +1,37 @@
+#!/bin/sh
+# seiza-doctor: say which of the programs Seiza leans on are missing, and what stops working without them.
+# Exit status is 1 when any are missing, so it can gate a script.
+PATH="$PATH:$HOME/.cargo/bin" # wallust is often installed with cargo (seiza-wallpaper does the same)
+
+missing=0
+check() { # check <program> <what needs it> <arch package>
+	if command -v "$1" >/dev/null 2>&1; then
+		printf '  ok       %s\n' "$1"
+	else
+		printf '  MISSING  %-14s %s (package: %s)\n' "$1" "$2" "$3"
+		missing=$((missing + 1))
+	fi
+}
+
+echo "seiza doctor"
+check wpctl         "volume: bar, panel, osd, media keys" wireplumber
+check playerctl     "media card, bar play button"        playerctl
+check nmcli         "wifi in the bar and panel"          networkmanager
+check bluetoothctl  "bluetooth in the bar and panel"     bluez-utils
+check brightnessctl "brightness slider and keys"         brightnessctl
+check curl          "weather, feeds, voyager, wonder covers" curl
+check wl-copy       "clipboard history, vault, screenshots" wl-clipboard
+check wl-paste      "clipboard history"                  wl-clipboard
+check grim          "screenshots"                        grim
+check slurp         "screenshot area picker"             slurp
+check wf-recorder   "screen recording"                   wf-recorder
+check magick        "picture thumbnails, cover art"      imagemagick
+check wallust       "colors from a picture"              "wallust (or cargo install wallust)"
+check checkupdates  "updates card"                       pacman-contrib
+
+if [ "$missing" -eq 0 ]; then
+	echo "all good"
+else
+	echo "$missing missing: the matching cards or buttons just stay empty"
+	exit 1
+fi

@@ -494,6 +494,12 @@ int main(int argc, char *argv[]) {
 		perror("seiza-conf (is it installed? make install)");
 		return 127;
 	}
+	/* `seiza doctor` lists missing optional programs; it needs no running compositor either. */
+	if (argc == 2 && !strcmp(argv[1], "doctor")) {
+		execlp("seiza-doctor", "seiza-doctor", (char *)NULL);
+		perror("seiza-doctor (is it installed? make install)");
+		return 127;
+	}
 	/* `seiza <command>` from a shell talks to the running compositor. */
 	if (argc > 1 && argv[1][0] != '-') {
 		return ipc_client(argc, argv);

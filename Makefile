@@ -78,6 +78,7 @@ install: seiza
 	install -Dm755 scripts/seiza-update $(PREFIX)/bin/seiza-update
 	mkdir -p $(PREFIX)/share/seiza && echo '$(CURDIR)' > $(PREFIX)/share/seiza/source
 	install -Dm755 scripts/seiza-shot $(PREFIX)/bin/seiza-shot
+	install -Dm755 scripts/seiza-doctor $(PREFIX)/bin/seiza-doctor
 	install -Dm755 scripts/seiza-wallpaper $(PREFIX)/bin/seiza-wallpaper
 	install -Dm755 scripts/seiza-clip-store $(PREFIX)/bin/seiza-clip-store
 	install -Dm644 scripts/wallust/wallust.toml $(PREFIX)/share/seiza/wallust/wallust.toml
