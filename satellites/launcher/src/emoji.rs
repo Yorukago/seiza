@@ -1,5 +1,5 @@
 //! `:smile` in the launcher: emoji by name. The row copies the emoji (the launcher's font can't draw color glyphs).
-// shortcut: a hand-picked list of common ones, not all of Unicode; add lines here, or read a file when it is not enough.
+// LIST is hand-picked with extra search words (it ranks first); emoji-names.txt holds the rest, see ALL below.
 const LIST: &[(&str, &str)] = &[
     ("😀", "grinning smile happy"), ("😂", "joy laugh tears lol"), ("🙂", "slight smile"), ("😉", "wink"), ("😊", "blush smile happy"), ("😍", "heart eyes love"),
     ("😘", "kiss"), ("😎", "cool sunglasses"), ("🤔", "thinking hmm"), ("😐", "neutral meh"), ("🙄", "eye roll"), ("😴", "sleep zzz tired"),
@@ -25,13 +25,36 @@ const LIST: &[(&str, &str)] = &[
     ("💀", "skull dead"), ("👻", "ghost"), ("🤖", "robot bot"), ("👽", "alien"), ("💩", "poop"), ("🧠", "brain"),
 ];
 
-/// Up to `max` emoji whose names contain every word of `q` (the part after the colon).
+/// Every other emoji, generated from https://unicode.org/Public/emoji/latest/emoji-test.txt (Unicode data, rerun to update) (fully-qualified, no skin tone variants): `emoji<TAB>name`.
+const ALL: &str = include_str!("emoji-names.txt");
+
+fn bare(e: &str) -> String {
+    e.replace('\u{fe0f}', "")
+}
+
+/// Up to `max` (emoji, display name) whose names contain every word of `q` (the part after the colon).
+/// The hand-picked list comes first, with its extra keywords; the rest of Unicode follows.
 pub fn find(q: &str, max: usize) -> Vec<(&'static str, &'static str)> {
     let words: Vec<String> = q.split_whitespace().map(str::to_lowercase).collect();
+    let all = |n: &str| {
+        let n = n.to_lowercase();
+        words.iter().all(|w| n.contains(w.as_str()))
+    };
+    let mut out: Vec<(&'static str, &'static str)> =
+        LIST.iter().filter(|(_, n)| all(n)).map(|(e, n)| (*e, n.split(' ').next().unwrap_or(n))).take(max).collect();
     if words.is_empty() {
-        return LIST.iter().take(max).copied().collect();
+        return out;
     }
-    LIST.iter().filter(|(_, n)| words.iter().all(|w| n.contains(w.as_str()))).take(max).copied().collect()
+    let known: Vec<String> = LIST.iter().map(|(e, _)| bare(e)).collect();
+    for (e, n) in ALL.lines().filter_map(|l| l.split_once('\t')) {
+        if out.len() >= max {
+            break;
+        }
+        if all(n) && !known.contains(&bare(e)) {
+            out.push((e, n));
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -42,5 +65,9 @@ mod tests {
         assert!(super::find("heart eyes", 5).iter().any(|e| e.0 == "😍"));
         assert!(super::find("zzzzzz", 5).is_empty());
         assert_eq!(super::find("", 3).len(), 3);
+        assert!(super::find("avocado", 5).iter().any(|e| e.0 == "🥑"), "from the full list");
+        assert!(super::find("flag japan", 5).iter().any(|e| e.0 == "🇯🇵"));
+        let moons = super::find("moon", 50);
+        assert_eq!(moons.iter().filter(|e| e.0 == "🌙").count(), 1, "no duplicates with the hand list");
     }
 }

@@ -146,7 +146,7 @@ impl Ui {
         let copy = |s: &str| format!("wl-copy -- '{}'", s.replace('\'', "'\\''"));
         if let Some(rest) = q.strip_prefix(':') {
             for (e, name) in crate::emoji::find(rest, 8) {
-                self.items.push(Item { kind: Kind::Answer, label: format!("{} ({})", name.split(' ').next().unwrap_or(name), e), line: copy(e), pos: 0 });
+                self.items.push(Item { kind: Kind::Answer, label: format!("{name} ({e})"), line: copy(e), pos: 0 });
             }
         } else if let Some(a) = crate::calc::answer(q) {
             self.items.push(Item { kind: Kind::Answer, label: a.clone(), line: copy(&a), pos: 0 });
