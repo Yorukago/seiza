@@ -136,6 +136,18 @@ pub fn pages() -> Vec<Page> {
                 row("wonder/cache_gb", "music cache", "gigabytes of songs kept for instant replays, the oldest go first", Ctl::Slider(1.0, 20.0, 1.0), "2"),
             ]),
         ]},
+        Page { name: "input", blurb: "the touchpad, the mouse and the keyboard.", cards: vec![
+            card("pointer", vec![
+                tog("input/tap", "tap to click", "tap a touchpad to click", "1"),
+                tog("input/natural_scroll", "natural scrolling", "content follows the fingers", "0"),
+                row("input/accel", "pointer speed", "-1 is slowest, 1 is fastest, 0 is the default", Ctl::Slider(-1.0, 1.0, 0.05), "0"),
+            ]),
+            card("keyboard", vec![
+                row("input/repeat_rate", "key repeat rate", "keys per second while a key is held", Ctl::Slider(1.0, 100.0, 1.0), "25"),
+                row("input/repeat_delay", "key repeat delay", "milliseconds before a held key repeats", Ctl::Slider(100.0, 2000.0, 50.0), "600"),
+                row("keyboard/layout", "layouts", "codes like pt,us; press enter to save, super+space switches", Ctl::Path, ""),
+            ]),
+        ]},
         Page { name: "keys", blurb: "keys are written in ~/.config/seiza/seiza.kdl.", cards: vec![
             card("bindings", vec![
                 row("keys/help", "show all bindings", "asks seiza to list them", Ctl::Button("show"), ""),
@@ -401,6 +413,41 @@ pub enum Effect {
     Run(&'static str),
 }
 
+/// Every code must be a layout in xkb's list (`rules/evdev.lst`, section `! layout`); the first bad one is named with the closest match.
+/// shortcut: plain layout codes only, no variants like us(dvorak); an unreadable list accepts nothing.
+fn check_layouts(codes: &[String], evdev: &str) -> Result<(), String> {
+    let known: Vec<(&str, &str)> = evdev.lines().skip_while(|l| l.trim() != "! layout").skip(1).take_while(|l| !l.trim().is_empty())
+        .filter_map(|l| l.trim().split_once(char::is_whitespace)).map(|(c, n)| (c, n.trim())).collect();
+    if codes.is_empty() {
+        return Err("type at least one layout, like us".into());
+    }
+    for c in codes {
+        if known.iter().any(|k| k.0 == c) {
+            continue;
+        }
+        let best = known.iter().min_by_key(|k| edit_distance(c, k.0).min(edit_distance(c, &k.1.to_lowercase()) + 1));
+        return Err(match best {
+            Some(b) => format!("no layout `{c}`, closest is {} ({})", b.0, b.1),
+            None => format!("no layout `{c}`, and xkb's list could not be read"),
+        });
+    }
+    Ok(())
+}
+
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut prev = std::mem::replace(&mut row[0], i + 1);
+        for (j, cb) in b.iter().enumerate() {
+            let cur = row[j + 1];
+            row[j + 1] = (prev + (ca != *cb) as usize).min(row[j] + 1).min(cur + 1);
+            prev = cur;
+        }
+    }
+    row[b.len()]
+}
+
 impl Ui {
     pub fn new() -> Ui {
         let pages = pages();
@@ -538,6 +585,7 @@ impl Ui {
             }
             "look" if matches!(key, "apply" | "random") => Ok(()),
             "keys" => Ok(()),
+            "keyboard" => Ok(()), // the layout list is checked and saved on Enter, see commit_layout
             "ysh" => {
                 let rc = ysh_rc();
                 std::fs::write(&rc, with_voice(&std::fs::read_to_string(&rc).unwrap_or_default(), &val))
@@ -571,7 +619,7 @@ impl Ui {
                     Effect::None
                 }
             },
-            "motion" | "frame" => Effect::ReloadConfig,
+            "motion" | "frame" | "input" => Effect::ReloadConfig,
             "keys" if key == "help" => Effect::Run("seiza help"),
             "keys" => Effect::ReloadConfig,
             "look" if key == "apply" => Effect::ApplyColors,
@@ -678,6 +726,29 @@ impl Ui {
             self.set(id, v);
         } else if self.query.pop().is_some() {
             self.query_changed();
+        }
+    }
+
+    /// Enter in the layouts field: save the list when every code exists, else say which one doesn't and the closest.
+    pub fn commit_layout(&mut self) -> Effect {
+        let list: Vec<String> = self.values["keyboard/layout"].split(',').map(|c| c.trim().to_lowercase()).filter(|c| !c.is_empty()).collect();
+        match check_layouts(&list, &std::fs::read_to_string("/usr/share/X11/xkb/rules/evdev.lst").unwrap_or_default()) {
+            Ok(()) => {
+                let joined = list.join(",");
+                self.values.insert("keyboard/layout", joined.clone());
+                self.msg = match config::set("keyboard", "layout", &joined) {
+                    Ok(()) => "saved..".into(),
+                    Err(e) => format!("couldn't save: {e}"),
+                };
+                self.stale = true;
+                self.ctl_stale = true;
+                Effect::ReloadConfig
+            }
+            Err(m) => {
+                self.msg = m;
+                self.stale = true;
+                Effect::None
+            }
         }
     }
 
@@ -875,7 +946,7 @@ impl Ui {
                 cv.round_rect(cx, cy, cw, ch, ch / 2.0, rgba(if focused { p.star } else { p.text }, if focused { 0.7 } else { 0.15 }));
                 cv.round_rect(cx + 1.0, cy + 1.0, cw - 2.0, ch - 2.0, ch / 2.0 - 1.0, rgba(p.sky, 1.0));
                 let hint = val.is_empty() && !focused;
-                let shown = if hint { (if r.id == "look/wallpaper" { "~/pictures/sky.jpg" } else { "kitty" }).to_string() } else { val.clone() };
+                let shown = if hint { (match r.id { "look/wallpaper" => "~/pictures/sky.jpg", "keyboard/layout" => "us", _ => "kitty" }).to_string() } else { val.clone() };
                 // keep the tail of a long path in view
                 let tail: String = shown.chars().rev().scan(0.0, |acc, c| { *acc += self.t13.glyph(c).0.advance_width; (*acc < cw - 36.0).then_some(c) }).collect::<Vec<_>>().into_iter().rev().collect();
                 let end = self.t13.draw(cv, cx + 18.0, cy + ch / 2.0 + 5.0, &tail, rgba(p.text, if hint { 0.3 } else { 1.0 }));
@@ -1035,6 +1106,16 @@ mod tests {
         assert!(random_picture(from.to_str().unwrap(), 1).unwrap().ends_with("b.PNG"));
         assert!(random_picture(dir.to_str().unwrap(), 2).unwrap().ends_with("a.jpg"), "the seed wraps");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn layouts_are_checked_against_the_xkb_list() {
+        let lst = "! model\n  pc105  PC\n\n! layout\n  pt              Portuguese\n  us              English (US)\n  de              German\n\n! variant\n";
+        let v = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert!(check_layouts(&v(&["pt", "us"]), lst).is_ok());
+        assert!(check_layouts(&v(&["pt", "uss"]), lst).unwrap_err().contains("closest is us"));
+        assert!(check_layouts(&v(&["german"]), lst).unwrap_err().contains("closest is de"));
+        assert!(check_layouts(&[], lst).is_err());
     }
 
     #[test]

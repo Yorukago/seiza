@@ -114,9 +114,16 @@ impl Settings {
                 }
             }
             Keysym::Return | Keysym::KP_Enter if typing => {
-                if self.ui.focus.take() == Some("look/wallpaper") {
-                    let e = self.ui.set("look/apply", "1".into());
-                    self.run(e);
+                match self.ui.focus.take() {
+                    Some("look/wallpaper") => {
+                        let e = self.ui.set("look/apply", "1".into());
+                        self.run(e);
+                    }
+                    Some("keyboard/layout") => {
+                        let e = self.ui.commit_layout();
+                        self.run(e);
+                    }
+                    _ => {}
                 }
             }
             Keysym::BackSpace => self.ui.backspace(),
