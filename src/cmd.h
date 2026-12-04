@@ -40,6 +40,7 @@ struct cmd_ops {
 	void (*toggle_tile)(void *ud);                   /* tile or untile the star the camera is on */
 	int  (*night)(void *ud, const char *mode);       /* night light: "on", "off" or "auto" (the schedule); -1 if it is none of those */
 	int  (*keymap)(void *ud, const char *layout);    /* every keyboard to this xkb layout ("pt", "br", "us"...); -1 if xkb does not know it */
+	int  (*keymap_next)(void *ud);                   /* every keyboard to the next layout of a list like "pt,us" (wraps round) */
 };
 
 /* Run one command line. `seiza <verb> [args]` goes to the ops table; any other

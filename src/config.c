@@ -322,7 +322,7 @@ void keyboard_cfg_load(struct tinywl_server *server) {
 	char *kdl = getenv("XKB_DEFAULT_LAYOUT") ? NULL : cfg_kdl(server, "keyboard");
 	const char *l = kdl ? strstr(kdl, "layout=") : NULL;
 	if (l) {
-		sscanf(l, "layout=%31[^\n]", server->kb_layout);
+		sscanf(l, "layout=%63[^\n]", server->kb_layout);
 	}
 	if (!strcmp(old, server->kb_layout) || !server->keyboards.next) { /* no keyboards yet at startup */
 		return;

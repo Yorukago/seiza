@@ -35,6 +35,7 @@ const char KEYS_DEFAULT[] =
 	"Super+v       = seiza-launcher --clip\n"
 	"Super+Shift+v = seiza-launcher --pass\n"
 	"Super+Tab     = seiza switch\n"
+	"Super+space   = seiza keymap-next\n"
 	"Super+Shift+l = seiza-lock\n"
 	"Super+s       = seiza-settings\n"
 	"Super+d       = seiza-panel\n"

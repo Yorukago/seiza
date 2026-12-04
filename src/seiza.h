@@ -160,7 +160,7 @@ struct tinywl_server {
 	struct wl_list unmanaged; /* struct xunmanaged */
 	struct wlr_scene_tree *xtop; /* in the canvas, raised above the windows: where those menus draw */
 	int idle_dim, idle_lock, idle_off; /* seconds without input until the screen dims / seiza-lock / screens off; 0 = never. From seiza.kdl */
-	char kb_layout[32]; /* keyboard { layout } from seiza.kdl; "" = whatever xkb picks (XKB_DEFAULT_LAYOUT, else us) */
+	char kb_layout[64]; /* keyboard { layout } from seiza.kdl; "" = whatever xkb picks (XKB_DEFAULT_LAYOUT, else us) */
 	int panel_corner, panel_dwell; /* hot corner that opens seiza-panel: 0 off, 1 top-right, 2 top-left, 3 bottom-right, 4 bottom-left; dwell in ms. From seiza.kdl */
 	struct wlr_idle_inhibit_manager_v1 *idle_inhibit; /* a client holding an inhibitor (a video) keeps the screen awake */
 	struct wlr_scene_rect *dim_rect;

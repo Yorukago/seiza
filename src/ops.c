@@ -1,5 +1,6 @@
 /* SEIZA: the operations behind every command (keys, socket, CLI). cmd.c does
  * the parsing; these do the work. `ud` is always the server. */
+#include <wlr/interfaces/wlr_keyboard.h>
 #include "seiza.h"
 
 void op_overview(void *ud) {
@@ -604,6 +605,21 @@ static int op_keymap(void *ud, const char *layout) {
 	return r ? -1 : 0;
 }
 
+/* With a layout list ("pt,us") the keymap holds one xkb group per layout; locking the next group switches all of them at once. */
+static int op_keymap_next(void *ud) {
+	struct tinywl_server *server = ud;
+	struct tinywl_keyboard *k;
+	int n = 0;
+	wl_list_for_each(k, &server->keyboards, link) {
+		struct wlr_keyboard *kb = k->wlr_keyboard;
+		xkb_layout_index_t groups = xkb_keymap_num_layouts(kb->keymap);
+		xkb_layout_index_t cur = xkb_state_serialize_layout(kb->xkb_state, XKB_STATE_LAYOUT_EFFECTIVE);
+		wlr_keyboard_notify_modifiers(kb, kb->modifiers.depressed, kb->modifiers.latched, kb->modifiers.locked, (cur + 1) % groups);
+		n++;
+	}
+	return n ? 0 : -1;
+}
+
 static int op_night(void *ud, const char *mode) {
 	if (!strcmp(mode, "on")) {
 		g_night_force = 1;
@@ -623,5 +639,5 @@ const struct cmd_ops seiza_ops = {
 	op_reload_config, op_quit, op_pan, op_zoom_reset, op_cycle_window, op_spawn,
 	op_move_window, op_resize_window, op_close_window, op_goto_star, op_help, op_focus_dir,
 	op_toggle_maximize, op_set_figure, op_rename_star, op_add_star_at, op_move_star, op_debug_windows, op_debug_pointer, op_toggle_link,
-	op_switcher, op_focus_window, op_toggle_tile, op_night, op_keymap,
+	op_switcher, op_focus_window, op_toggle_tile, op_night, op_keymap, op_keymap_next,
 };
