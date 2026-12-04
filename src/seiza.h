@@ -28,6 +28,7 @@
 #include <wlr/types/wlr_data_control_v1.h>
 #include <wlr/types/wlr_screencopy_v1.h>
 #include <wlr/types/wlr_pointer_constraints_v1.h>
+#include <wlr/types/wlr_pointer_gestures_v1.h>
 #include <wlr/types/wlr_relative_pointer_v1.h>
 #include <wlr/types/wlr_ext_image_copy_capture_v1.h>
 #include <wlr/types/wlr_ext_image_capture_source_v1.h>
@@ -295,6 +296,9 @@ void relayout_all(struct tinywl_server *server);
 struct wlr_box tl_geometry(const struct tinywl_toplevel *tl);
 struct wlr_surface *tl_surface(const struct tinywl_toplevel *tl);
 void zoom_at(struct tinywl_server *server, double factor);
+void pan_camera(struct tinywl_server *server, double dx, double dy);
+void gestures_init(struct tinywl_server *server); /* gesture.c */
+void gestures_finish(void);
 int persist_write(struct tinywl_server *server, const char *name, bool make_last);
 void persist_apply(struct tinywl_server *server, const struct constellation *c);
 void star_move(struct tinywl_server *server, struct star *s, double dx, double dy);

@@ -334,7 +334,7 @@ int op_new_constellation(void *ud, const char *name) {
 }
 
 /* SEIZA: slide the camera by (dx, dy) screen pixels. */
-static void pan_camera(struct tinywl_server *server, double dx, double dy) {
+void pan_camera(struct tinywl_server *server, double dx, double dy) {
 	anim_cancel(server);
 	server->cam_x += dx;
 	server->cam_y += dy;
