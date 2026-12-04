@@ -144,6 +144,9 @@ pub fn pages() -> Vec<Page> {
                 row("launcher/terminal", "terminal", "runs apps that want one; kitty if empty", Ctl::Path, ""),
             ]),
             card("wonder", vec![
+                tog("wonder/lyrics", "lyrics", "look up synced lyrics for the song that plays", "1"),
+                row("wonder/results", "search results", "how many songs a search lists", Ctl::Slider(3.0, 20.0, 1.0), "5"),
+                row("wonder/open_as", "opens as", "the whole window, or the small pill", Ctl::Choice(&["window", "pill"]), "window"),
                 row("wonder/cache_gb", "music cache", "gigabytes of songs kept for instant replays, the oldest go first", Ctl::Slider(1.0, 20.0, 1.0), "2"),
             ]),
         ]},

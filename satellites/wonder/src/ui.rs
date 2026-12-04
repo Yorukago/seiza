@@ -296,11 +296,16 @@ impl Ui {
         if id != self.track_id {
             self.track_id = id;
             (self.cover, self.lyrics) = (None, Job::Idle);
-            if let Some(t) = self.current().cloned() {
+            if let Some(t) = self.current().cloned().filter(|_| seiza_common::config::flag("wonder", "lyrics", true)) {
                 self.lyrics = Job::Busy;
                 let tx = self.tx.clone();
                 std::thread::spawn(move || {
                     let _ = tx.send(Msg::Lyrics(t.id.clone(), lyrics::fetch(&t)));
+                    let _ = tx.send(Msg::Cover(t.id.clone(), cover::fetch(&t)));
+                });
+            } else if let Some(t) = self.current().cloned() {
+                let tx = self.tx.clone(); // lyrics are off: the cover still comes
+                std::thread::spawn(move || {
                     let _ = tx.send(Msg::Cover(t.id.clone(), cover::fetch(&t)));
                 });
             }
@@ -433,8 +438,9 @@ impl Ui {
             self.searched = q.clone();
             self.results = Job::Busy;
             let tx = self.tx.clone();
+            let count = seiza_common::config::get("wonder", "results").and_then(|v| v.parse::<usize>().ok()).map_or(5, |n| n.clamp(3, 20));
             std::thread::spawn(move || {
-                let r = search::search(&q, 5);
+                let r = search::search(&q, count);
                 let _ = tx.send(Msg::Results(q, r));
             });
         } else if self.page == 1

@@ -355,7 +355,7 @@ fn window(args: &[String]) {
     let (raise, raised) = std::sync::mpsc::channel();
     let _bus = mpris::serve(player.clone(), raise).map_err(|e| eprintln!("seiza-wonder: no MPRIS ({e})")).ok();
     let raised = Rc::new(raised);
-    let mut next = Next::Full;
+    let mut next = if seiza_common::config::get("wonder", "open_as").as_deref() == Some("pill") { Next::Mini } else { Next::Full };
     loop {
         next = match show(&player, next == Next::Mini, &raised) {
             Next::Gone => break,
