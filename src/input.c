@@ -71,6 +71,9 @@ void keyboard_handle_destroy(struct wl_listener *listener, void *data) {
 	free(keyboard);
 }
 
+/* input { } from seiza.kdl: what libinput is told about touchpads and mice, and how fast held keys repeat. */
+static struct { bool tap, natural; double accel; int rate, delay; } g_input = {true, false, 0, 25, 600};
+
 void server_new_keyboard(struct tinywl_server *server,
 		struct wlr_input_device *device) {
 	struct wlr_keyboard *wlr_keyboard = wlr_keyboard_from_input_device(device);
@@ -83,7 +86,7 @@ void server_new_keyboard(struct tinywl_server *server,
 	if (keyboard_set_layout(wlr_keyboard, server->kb_layout[0] ? server->kb_layout : NULL) != 0) {
 		keyboard_set_layout(wlr_keyboard, NULL);
 	}
-	wlr_keyboard_set_repeat_info(wlr_keyboard, 25, 600);
+	wlr_keyboard_set_repeat_info(wlr_keyboard, g_input.rate, g_input.delay);
 
 	/* Here we set up listeners for keyboard events. */
 	keyboard->modifiers.notify = keyboard_handle_modifiers;
@@ -99,18 +102,70 @@ void server_new_keyboard(struct tinywl_server *server,
 	wl_list_insert(&server->keyboards, &keyboard->link);
 }
 
+static void pointer_apply(struct libinput_device *li) {
+	if (libinput_device_config_tap_get_finger_count(li) > 0) { /* libinput leaves tap-to-click off */
+		libinput_device_config_tap_set_enabled(li, g_input.tap ? LIBINPUT_CONFIG_TAP_ENABLED : LIBINPUT_CONFIG_TAP_DISABLED);
+	}
+	if (libinput_device_config_scroll_has_natural_scroll(li)) {
+		libinput_device_config_scroll_set_natural_scroll_enabled(li, g_input.natural);
+	}
+	if (libinput_device_config_accel_is_available(li)) {
+		libinput_device_config_accel_set_speed(li, g_input.accel);
+	}
+}
+
+void input_cfg_load(struct tinywl_server *server) {
+	g_input.tap = true;
+	g_input.natural = false;
+	g_input.accel = 0;
+	g_input.rate = 25;
+	g_input.delay = 600;
+	char *kdl = cfg_kdl(server, "input");
+	const char *k;
+	if (kdl) {
+		if ((k = strstr(kdl, "tap="))) g_input.tap = k[4] == '1';
+		if ((k = strstr(kdl, "natural_scroll="))) g_input.natural = k[15] == '1';
+		if ((k = strstr(kdl, "accel="))) g_input.accel = atof(k + 6);
+		if ((k = strstr(kdl, "repeat_rate="))) g_input.rate = atoi(k + 12);
+		if ((k = strstr(kdl, "repeat_delay="))) g_input.delay = atoi(k + 13);
+	}
+	g_input.accel = g_input.accel < -1 ? -1 : g_input.accel > 1 ? 1 : g_input.accel;
+	g_input.rate = g_input.rate < 1 ? 1 : g_input.rate > 100 ? 100 : g_input.rate;
+	g_input.delay = g_input.delay < 100 ? 100 : g_input.delay > 2000 ? 2000 : g_input.delay;
+	if (!server->pointers.next) { /* startup: the lists are not set up yet, and no device exists */
+		return;
+	}
+	struct tinywl_pointer *p;
+	wl_list_for_each(p, &server->pointers, link) {
+		pointer_apply(p->li);
+	}
+	struct tinywl_keyboard *kb;
+	wl_list_for_each(kb, &server->keyboards, link) {
+		wlr_keyboard_set_repeat_info(kb->wlr_keyboard, g_input.rate, g_input.delay);
+	}
+}
+
+static void pointer_handle_destroy(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct tinywl_pointer *p = wl_container_of(listener, p, destroy);
+	wl_list_remove(&p->destroy.link);
+	wl_list_remove(&p->link);
+	free(p);
+}
+
 void server_new_pointer(struct tinywl_server *server,
 		struct wlr_input_device *device) {
 	/* We don't do anything special with pointers. All of our pointer handling
 	 * is proxied through wlr_cursor. On another compositor, you might take this
 	 * opportunity to do libinput configuration on the device to set
 	 * acceleration, etc. */
-	/* SEIZA: libinput leaves tap-to-click off, so a laptop touchpad would not click when tapped. */
 	if (wlr_input_device_is_libinput(device)) {
-		struct libinput_device *li = wlr_libinput_get_device_handle(device);
-		if (libinput_device_config_tap_get_finger_count(li) > 0) {
-			libinput_device_config_tap_set_enabled(li, LIBINPUT_CONFIG_TAP_ENABLED);
-		}
+		struct tinywl_pointer *p = calloc(1, sizeof(*p));
+		p->li = wlr_libinput_get_device_handle(device);
+		p->destroy.notify = pointer_handle_destroy;
+		wl_signal_add(&device->events.destroy, &p->destroy);
+		wl_list_insert(&server->pointers, &p->link);
+		pointer_apply(p->li);
 	}
 	wlr_cursor_attach_input_device(server->cursor, device);
 }

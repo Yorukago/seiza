@@ -619,6 +619,7 @@ int main(int argc, char *argv[]) {
 	 * (0,0) already looks at it on a 1920x1080 screen. */
 	persist_startup(&server);
 	keyboard_cfg_load(&server);
+	input_cfg_load(&server);
 	keys_load(&server);
 	rules_load(&server);
 	tile_load(&server);
@@ -710,6 +711,7 @@ int main(int argc, char *argv[]) {
 	 * let us know when new input devices are available on the backend.
 	 */
 	wl_list_init(&server.keyboards);
+	wl_list_init(&server.pointers);
 	server.new_input.notify = server_new_input;
 	wl_signal_add(&server.backend->events.new_input, &server.new_input);
 	server.seat = wlr_seat_create(server.wl_display, "seat0");

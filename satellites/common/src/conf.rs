@@ -30,6 +30,7 @@ use Kind::{Flag, Num, Pick, Text};
 
 pub const SECTIONS: &[(&str, &str)] = &[
     ("keyboard", "the keyboard layout"),
+    ("input", "touchpad, mouse and key repeat"),
     ("look", "colors and the clock"),
     ("window", "the frame around every window"),
     ("bar", "what the bar says"),
@@ -47,7 +48,12 @@ pub const SECTIONS: &[(&str, &str)] = &[
 ];
 
 pub const OPTS: &[Opt] = &[
-    o("keyboard", "layout", Text, "", "xkb layout, like pt, us, br or de; empty uses XKB_DEFAULT_LAYOUT, else us. The variable wins over this when set"),
+    o("keyboard", "layout", Text, "", "xkb layout, like pt, us, br or de, or a list like pt,us that Super+space switches between; empty uses XKB_DEFAULT_LAYOUT, else us. The variable wins over this when set"),
+    o("input", "tap", Flag, "on", "tap a touchpad to click"),
+    o("input", "natural_scroll", Flag, "off", "content follows the fingers: scrolling down moves the page up"),
+    o("input", "accel", Num(-1.0, 1.0), "0", "pointer speed from -1 (slowest) to 1 (fastest); 0 is libinput's own default"),
+    o("input", "repeat_rate", Num(1.0, 100.0), "25", "keys per second while a key is held"),
+    o("input", "repeat_delay", Num(100.0, 2000.0), "600", "milliseconds before a held key starts repeating"),
     o("look", "wallpaper", Text, "", "picture the palette is borrowed from (wallust reads it)"),
     o("look", "slideshow", Num(0.0, 1440.0), "0", "minutes between pictures: the next one in the wallpaper's folder recolors the sky; 0 is off"),
     o("look", "font", Text, "Maple Mono NF", "font family for every satellite; one fontconfig does not know falls back to the system sans"),

@@ -195,6 +195,7 @@ struct tinywl_server {
 	struct wl_listener new_constraint, constraint_destroy;
 	struct wl_listener request_set_selection;
 	struct wl_list keyboards;
+	struct wl_list pointers; /* struct tinywl_pointer */
 	enum tinywl_cursor_mode cursor_mode;
 	struct tinywl_toplevel *grabbed_toplevel;
 	double grab_x, grab_y;
@@ -258,6 +259,12 @@ struct seiza_layer {
 struct tinywl_popup {
 	struct wlr_xdg_popup *xdg_popup;
 	struct wl_listener commit;
+	struct wl_listener destroy;
+};
+
+struct tinywl_pointer { /* a libinput mouse or touchpad, kept so input { } changes reach it while plugged in */
+	struct wl_list link;
+	struct libinput_device *li;
 	struct wl_listener destroy;
 };
 
@@ -390,6 +397,7 @@ void keys_load(struct tinywl_server *server);
 void autostart(struct tinywl_server *server);
 int op_reload_config(void *ud);
 void keyboard_cfg_load(struct tinywl_server *server);
+void input_cfg_load(struct tinywl_server *server);
 int reload_timer_fired(void *ud);
 int config_changed(int fd, uint32_t mask, void *ud);
 void watch_config(struct tinywl_server *server);
