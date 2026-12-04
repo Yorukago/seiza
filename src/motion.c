@@ -1,4 +1,5 @@
 #include "motion.h"
+#include <ctype.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +27,31 @@ const double *motion_curve(const char *name) {
 	return NULL;
 }
 
+/* A curve is a name from motion_curve or four numbers "x1,y1,x2,y2" (CSS cubic-bezier; x must stay in 0..1). */
+bool motion_curve_parse(const char *s, double out[4]) {
+	const double *named = motion_curve(s);
+	if (named) {
+		memcpy(out, named, 4 * sizeof(double));
+		return true;
+	}
+	double v[4];
+	int n = 0;
+	char *p = (char *)s;
+	for (; n < 4; n++) {
+		char *stop;
+		v[n] = strtod(p, &stop);
+		if (stop == p || !isfinite(v[n]) || (n < 3 && *stop != ',') || (n == 3 && *stop != '\0')) {
+			return false;
+		}
+		p = stop + (n < 3);
+	}
+	if (v[0] < 0 || v[0] > 1 || v[2] < 0 || v[2] > 1) {
+		return false;
+	}
+	memcpy(out, v, sizeof(v));
+	return true;
+}
+
 /* Bisection on x(t); 20 steps is plenty for a screen. */
 double motion_bezier(const double c[4], double p) {
 	double x1 = c[0], y1 = c[1], x2 = c[2], y2 = c[3];
@@ -48,6 +74,10 @@ void motion_defaults(struct motion *m) {
 	m->easing = EASE_DRIFT;
 	m->curve = NULL;
 	m->reduce = 0;
+	m->open_secs = 0.3; /* Hyprland's speed 3, as in the user's windowsIn */
+	m->close_secs = 0.2;
+	motion_curve_parse("expressiveFastSpatial", m->open_c); /* the window overshoots; emphasizedDecel is the calm one */
+	motion_curve_parse("emphasizedAccel", m->close_c);
 }
 
 void motion_parse(const char *text, struct motion *m) {
@@ -76,6 +106,16 @@ void motion_parse(const char *text, struct motion *m) {
 					else if (!strcmp(val, "drift")) { m->easing = EASE_DRIFT; m->curve = NULL; }
 					else if (!strcmp(val, "glide")) { m->easing = EASE_GLIDE; m->curve = NULL; }
 					else if (!strcmp(val, "float")) { m->easing = EASE_FLOAT; m->curve = NULL; }
+				} else if (!strcmp(key, "curve")) {
+					if (motion_curve_parse(val, m->pan_c)) m->curve = m->pan_c;
+				} else if (!strcmp(key, "open_curve")) {
+					motion_curve_parse(val, m->open_c);
+				} else if (!strcmp(key, "close_curve")) {
+					motion_curve_parse(val, m->close_c);
+				} else if (!strcmp(key, "open_secs") || !strcmp(key, "close_secs")) {
+					char *stop;
+					double v = strtod(val, &stop);
+					if (stop != val && *stop == '\0') *(key[0] == 'o' ? &m->open_secs : &m->close_secs) = fmin(2.0, fmax(0.05, v));
 				} else if (!strcmp(key, "reduce")) {
 					m->reduce = !strcmp(val, "1");
 				}

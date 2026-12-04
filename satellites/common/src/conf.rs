@@ -28,6 +28,45 @@ const fn o(section: &'static str, key: &'static str, kind: Kind, default: &'stat
 
 use Kind::{Flag, Num, Pick, Text};
 
+/// The named curves, the same table as src/motion.c.
+pub const CURVES: &[(&str, [f32; 4])] = &[
+    ("calm", [0.05, 0.70, 0.10, 1.00]),
+    ("bounce", [0.42, 1.67, 0.21, 0.90]),
+    ("emphasizedDecel", [0.05, 0.70, 0.10, 1.00]),
+    ("expressiveFastSpatial", [0.42, 1.67, 0.21, 0.90]),
+    ("expressiveSlowSpatial", [0.39, 1.29, 0.35, 0.98]),
+    ("expressiveDefaultSpatial", [0.38, 1.21, 0.22, 1.00]),
+    ("emphasizedAccel", [0.30, 0.00, 0.80, 0.15]),
+    ("standardDecel", [0.00, 0.00, 0.00, 1.00]),
+    ("menu_decel", [0.10, 1.00, 0.00, 1.00]),
+    ("menu_accel", [0.52, 0.03, 0.72, 0.08]),
+    ("stall", [1.00, -0.10, 0.70, 0.85]),
+];
+const CURVE_NAMES: &[&str] = &["emphasizedDecel", "expressiveFastSpatial", "expressiveSlowSpatial", "expressiveDefaultSpatial", "emphasizedAccel", "standardDecel", "menu_decel", "menu_accel", "stall"];
+
+/// A curve from a name in `CURVES` or from "x1,y1,x2,y2" (x within 0..1), as seiza reads it.
+pub fn parse_curve(s: &str) -> Option<[f32; 4]> {
+    if let Some(c) = CURVES.iter().find(|c| c.0 == s) {
+        return Some(c.1);
+    }
+    let v: Vec<f32> = s.split(',').map(|n| n.trim().parse::<f32>()).collect::<Result<_, _>>().ok()?;
+    let v: [f32; 4] = v.try_into().ok()?;
+    (v.iter().all(|n| n.is_finite()) && (0.0..=1.0).contains(&v[0]) && (0.0..=1.0).contains(&v[2])).then_some(v)
+}
+
+/// The eased value of a cubic-bezier at time p, by bisection like src/motion.c.
+pub fn bezier(c: [f32; 4], p: f32) -> f32 {
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    let mut t = p;
+    for _ in 0..20 {
+        t = (lo + hi) / 2.0;
+        let u = 1.0 - t;
+        if 3.0 * u * u * t * c[0] + 3.0 * u * t * t * c[2] + t * t * t < p { lo = t } else { hi = t }
+    }
+    let u = 1.0 - t;
+    3.0 * u * u * t * c[1] + 3.0 * u * t * t * c[3] + t * t * t
+}
+
 pub const SECTIONS: &[(&str, &str)] = &[
     ("keyboard", "the keyboard layout"),
     ("input", "touchpad, mouse and key repeat"),
@@ -79,6 +118,11 @@ pub const OPTS: &[Opt] = &[
     o("sky", "threads", Flag, "on", "the lines joining stars in the overview"),
     o("motion", "pan_secs", Num(0.05, 3.0), "0.35", "seconds a pan between altitudes takes"),
     o("motion", "easing", Pick(&["drift", "glide", "float", "calm", "bounce"]), "drift", "how a pan settles"),
+    o("motion", "curve", Text, "", "a custom pan curve, four numbers x1,y1,x2,y2 like 0.25,0.1,0.25,1 (x between 0 and 1, y may overshoot); wins over easing"),
+    o("motion", "open_secs", Num(0.05, 2.0), "0.3", "seconds a window takes to open"),
+    o("motion", "open_curve", Pick(CURVE_NAMES), "expressiveFastSpatial", "how a window opens; a curve name, or x1,y1,x2,y2 written in the file"),
+    o("motion", "close_secs", Num(0.05, 2.0), "0.2", "seconds a window takes to close"),
+    o("motion", "close_curve", Pick(CURVE_NAMES), "emphasizedAccel", "how a window closes; a curve name, or x1,y1,x2,y2 written in the file"),
     o("motion", "reduce", Flag, "off", "pans become jumps"),
     o("layout", "tile", Flag, "off", "every star tiles its windows (Super+t flips one star)"),
     o("layout", "max", Num(1.0, 8.0), "3", "windows a tiled star holds before the rest wait outside it"),

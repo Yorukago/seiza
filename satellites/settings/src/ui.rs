@@ -30,6 +30,7 @@ pub enum Ctl {
     Toggle,
     Path,
     Button(&'static str),
+    Curve,    // the pan curve drawn, read-only
     Swatches, // the palette's colors, read-only
     None,     // no control: a documentation row, all words
 }
@@ -73,11 +74,6 @@ pub fn pages() -> Vec<Page> {
                 tog("sky/labels", "star names", "in the overview", "1"),
                 tog("sky/threads", "threads", "the lines joining stars in the overview", "1"),
             ]),
-            card("motion", vec![
-                row("motion/pan_secs", "pan duration", "how long a pan between altitudes takes", Ctl::Slider(0.1, 2.0, 0.05), "0.35"),
-                row("motion/easing", "easing", "how a pan settles", Ctl::Choice(&["drift", "glide", "float", "calm", "bounce"]), "drift"),
-                tog("motion/reduce", "reduce motion", "pans become jumps", "0"),
-            ]),
         ]},
         Page { name: "windows", blurb: "the frame around every window.", cards: vec![
             card("frame", vec![
@@ -119,6 +115,21 @@ pub fn pages() -> Vec<Page> {
             card("side panel", vec![
                 tog("panel/weather", "weather", "a card with the temperature (asks wttr.in)", "0"),
                 tog("panel/calendar", "calendar", "this month, today lit", "0"),
+            ]),
+        ]},
+        Page { name: "animation", blurb: "how the camera pans and how windows open and close. a curve is x1,y1,x2,y2 like css cubic-bezier.", cards: vec![
+            card("pan", vec![
+                row("motion/preview", "the curve", "time goes across, progress goes up; a bump over the top edge is an overshoot", Ctl::Curve, ""),
+                row("motion/pan_secs", "pan duration", "how long a pan between altitudes takes", Ctl::Slider(0.1, 2.0, 0.05), "0.35"),
+                row("motion/easing", "easing", "how a pan settles", Ctl::Choice(&["drift", "glide", "float", "calm", "bounce"]), "drift"),
+                row("motion/curve", "custom curve", "four numbers, like 0.25,0.1,0.25,1; it wins over the easing above", Ctl::Path, ""),
+                tog("motion/reduce", "reduce motion", "pans become jumps", "0"),
+            ]),
+            card("windows", vec![
+                row("motion/open_secs", "open duration", "seconds a window takes to open", Ctl::Slider(0.05, 2.0, 0.05), "0.3"),
+                row("motion/open_curve", "open curve", "bounce is expressiveFastSpatial", Ctl::Choice(&["emphasizedDecel", "expressiveFastSpatial", "expressiveSlowSpatial"]), "expressiveFastSpatial"),
+                row("motion/close_secs", "close duration", "seconds a window takes to close", Ctl::Slider(0.05, 2.0, 0.05), "0.2"),
+                row("motion/close_curve", "close curve", "how a closing window leaves", Ctl::Choice(&["emphasizedAccel", "menu_accel", "standardDecel"]), "emphasizedAccel"),
             ]),
         ]},
         Page { name: "yoru", blurb: "how the launcher, the menus and the music player behave.", cards: vec![
@@ -314,6 +325,7 @@ fn ctl_size(ctl: Ctl, t13: &mut Text) -> (f32, f32) {
         Ctl::Path => (300.0, 36.0),
         Ctl::Button(t) => ((t13.width(t) + 44.0).max(90.0), 34.0),
         Ctl::Swatches => (6.0 * 30.0, 24.0),
+        Ctl::Curve => (200.0, 100.0),
         Ctl::None => (0.0, 0.0),
     }
 }
@@ -337,7 +349,7 @@ fn layout(view: &[(String, Vec<&Row>)], t15: &mut Text, t13: &mut Text, thumb: b
                         w = w.min(inner - label_w - 24.0).max(120.0); // a text field gives way to its label
                     }
                     let crowded = !matches!(r.ctl, Ctl::Path) && label_w + w + 24.0 > inner;
-                    let under = matches!(r.ctl, Ctl::Slider(..)) || (matches!(r.ctl, Ctl::Choice(_)) && w > inner * 0.35) || crowded;
+                    let under = matches!(r.ctl, Ctl::Slider(..) | Ctl::Curve) || (matches!(r.ctl, Ctl::Choice(_)) && w > inner * 0.35) || crowded;
                     let words_only = matches!(r.ctl, Ctl::None);
                     let lines = kit::wrap(t13, r.hint, if under || words_only { inner } else { inner - w - 16.0 });
                     let mut rh = if under { 58.0 + h + 12.0 } else { ROW } + 16.0 * (lines.len() - 1) as f32;
@@ -694,7 +706,7 @@ impl Ui {
                     Effect::None
                 }
                 Ctl::Button(_) => self.set(p.id, "1".into()),
-                Ctl::Swatches | Ctl::None => Effect::None,
+                Ctl::Swatches | Ctl::Curve | Ctl::None => Effect::None,
             };
         }
         Effect::None
@@ -726,6 +738,20 @@ impl Ui {
             self.set(id, v);
         } else if self.query.pop().is_some() {
             self.query_changed();
+        }
+    }
+
+    /// The pan's eased progress at time p, as seiza computes it: a custom curve wins, then the named easing.
+    fn pan_ease(&self, p: f32) -> f32 {
+        let v = |k: &str| self.values.get(k).map(String::as_str).unwrap_or("");
+        match (seiza_common::conf::parse_curve(v("motion/curve")), v("motion/easing")) {
+            (Some(c), _) => seiza_common::conf::bezier(c, p),
+            (None, "glide") => p * p * (3.0 - 2.0 * p),
+            (None, "float") => 0.5 - 0.5 * (std::f32::consts::PI * p).cos(),
+            (None, e) => match seiza_common::conf::parse_curve(e) {
+                Some(c) => seiza_common::conf::bezier(c, p),
+                None => 1.0 - (1.0 - p).powi(3), // drift
+            },
         }
     }
 
@@ -946,7 +972,7 @@ impl Ui {
                 cv.round_rect(cx, cy, cw, ch, ch / 2.0, rgba(if focused { p.star } else { p.text }, if focused { 0.7 } else { 0.15 }));
                 cv.round_rect(cx + 1.0, cy + 1.0, cw - 2.0, ch - 2.0, ch / 2.0 - 1.0, rgba(p.sky, 1.0));
                 let hint = val.is_empty() && !focused;
-                let shown = if hint { (match r.id { "look/wallpaper" => "~/pictures/sky.jpg", "keyboard/layout" => "us", _ => "kitty" }).to_string() } else { val.clone() };
+                let shown = if hint { (match r.id { "look/wallpaper" => "~/pictures/sky.jpg", "keyboard/layout" => "us", "motion/curve" => "0.25,0.1,0.25,1", _ => "kitty" }).to_string() } else { val.clone() };
                 // keep the tail of a long path in view
                 let tail: String = shown.chars().rev().scan(0.0, |acc, c| { *acc += self.t13.glyph(c).0.advance_width; (*acc < cw - 36.0).then_some(c) }).collect::<Vec<_>>().into_iter().rev().collect();
                 let end = self.t13.draw(cv, cx + 18.0, cy + ch / 2.0 + 5.0, &tail, rgba(p.text, if hint { 0.3 } else { 1.0 }));
@@ -960,6 +986,15 @@ impl Ui {
                     cv.round_rect(x, cy + 1.0, 24.0, 24.0, 12.0, rgba(p.text, 0.25));
                     cv.round_rect(x + 1.0, cy + 2.0, 22.0, 22.0, 11.0, rgba(c, 1.0));
                 }
+            }
+            Ctl::Curve => {
+                cv.round_rect(cx, cy, cw, ch, 10.0, rgba(p.text, 0.15));
+                cv.round_rect(cx + 1.0, cy + 1.0, cw - 2.0, ch - 2.0, 9.0, rgba(p.sky, 1.0));
+                // the box leaves room above and below for an overshoot; 0..1 sits in the middle band
+                let (bx, by, bw, bh) = (cx + 14.0, cy + 26.0, cw - 28.0, ch - 52.0);
+                cv.polyline(&[(bx, by + bh), (bx + bw, by)], 1.0, rgba(p.text, 0.2));
+                let pts: Vec<(f32, f32)> = (0..=48).map(|i| { let t = i as f32 / 48.0; (bx + bw * t, by + bh * (1.0 - self.pan_ease(t))) }).collect();
+                cv.polyline(&pts, 2.0, rgba(p.star, 1.0));
             }
             Ctl::None => {}
             Ctl::Button(text) => {
@@ -1015,6 +1050,7 @@ mod tests {
     fn a_flipped_toggle_owes_frames_until_its_knob_has_arrived() {
         with_config(|| {
             let mut ui = Ui::new();
+            ui.go(4); // the animation page
             let (w, h) = SCREEN;
             let (cx, cy, cw, ch) = ui.control_at("motion/reduce");
             ui.press(cx + cw / 2.0, cy + ch / 2.0, w, h, false);
@@ -1031,6 +1067,7 @@ mod tests {
     fn clicking_controls_saves_to_the_files_the_programs_read() {
         with_config(|| {
             let mut ui = Ui::new();
+            ui.go(4); // the animation page
             assert_eq!(ui.values["motion/easing"], "drift");
             let (w, h) = SCREEN;
             // the easing choice: click inside its second segment
@@ -1190,13 +1227,13 @@ mod tests {
             ui.fit(1920.0, 1080.0);
             let lay = ui.lay();
             let row = |id: &str| lay.rows.iter().find(|p| p.id == id).unwrap();
-            let toggle = row("motion/reduce");
+            let toggle = row("sky/shooting");
             let (x, _, w, _) = toggle.row;
             assert!((toggle.ctl_box.0 + toggle.ctl_box.2 - (x + w - INNER)).abs() < 0.01, "a toggle is at the card's right edge");
             let slider = row("sky/nebula");
             assert!(slider.ctl_box.1 > slider.row.1 + 50.0, "a slider is under its words");
             assert!(row("look/style").ctl_box.1 > row("look/style").row.1 + 50.0, "four segments do not fit beside the words");
-            assert!(lay.cards.len() == 3 && lay.total > 0.0);
+            assert!(lay.cards.len() == 2 && lay.total > 0.0);
         });
     }
 }

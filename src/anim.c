@@ -60,8 +60,6 @@ bool open_step(struct tinywl_server *server) {
 
 /* A closed window lingers as a "ghost": its last frame, fading and shrinking like the open animation
  * played backwards. It owns its own nodes, because the client destroys the window right after it unmaps. */
-#define CLOSE_SECS 0.2
-#define CLOSE_CURVE "emphasizedAccel"
 struct ghost {
 	struct wl_list link;
 	struct wlr_scene_tree *tree;
@@ -126,13 +124,13 @@ bool ghost_step(struct tinywl_server *server) {
 	bool any = false;
 	struct ghost *g, *tmp;
 	wl_list_for_each_safe(g, tmp, &server->ghosts, link) {
-		double p = (mono_s() - g->t0) / CLOSE_SECS;
+		double p = (mono_s() - g->t0) / server->motion.close_secs;
 		if (p >= 1.0 || server->overview) {
 			ghost_free(g);
 			continue;
 		}
 		any = true;
-		double e = fmin(1.0, fmax(0.0, motion_bezier(motion_curve(CLOSE_CURVE), p)));
+		double e = fmin(1.0, fmax(0.0, motion_bezier(server->motion.close_c, p)));
 		double z = server->zoom, pz = z * (1 - OPEN_POPIN * e);
 		wlr_scene_node_set_position(&g->tree->node, lround(g->wx * z + (z - pz) * g->geo.width / 2),
 			lround(g->wy * z + (z - pz) * g->geo.height / 2));

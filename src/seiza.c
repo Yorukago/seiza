@@ -259,21 +259,17 @@ struct scale_arg {
 	struct wlr_box geo;
 };
 
-#define OPEN_SECS 0.3 /* Hyprland's speed 3 (units of 100 ms), as in the user's windowsIn */
-
-#define OPEN_CURVE "expressiveFastSpatial" /* the open animation's curve; emphasizedDecel is the calm one */
-
 /* How far along its open animation a window is: 0 at the start, 1 at the end, past 1 while it bounces (the end clears open_t0). */
 static float open_alpha(struct tinywl_toplevel *tl) {
 	if (tl->open_t0 == 0) {
 		return 1.0f;
 	}
-	double p = (mono_s() - tl->open_t0) / OPEN_SECS;
+	double p = (mono_s() - tl->open_t0) / tl->server->motion.open_secs;
 	if (p >= 1.0) {
 		tl->open_t0 = 0;
 		return 1.0f;
 	}
-	return (float)motion_bezier(motion_curve(OPEN_CURVE), p); /* may pass 1.0: the window overshoots */
+	return (float)motion_bezier(tl->server->motion.open_c, p); /* may pass 1.0: the window overshoots */
 }
 
 static void scale_buffer(struct wlr_scene_buffer *sb, int sx, int sy, void *data) {
