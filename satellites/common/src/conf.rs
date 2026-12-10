@@ -89,7 +89,8 @@ pub const SECTIONS: &[(&str, &str)] = &[
 pub const OPTS: &[Opt] = &[
     o("keyboard", "layout", Text, "", "xkb layout, like pt, us, br or de, or a list like pt,us that Super+space switches between; empty uses XKB_DEFAULT_LAYOUT, else us. The variable wins over this when set"),
     o("input", "tap", Flag, "on", "tap a touchpad to click"),
-    o("input", "natural_scroll", Flag, "off", "content follows the fingers: scrolling down moves the page up"),
+    o("input", "natural_scroll", Flag, "off", "touchpad: content follows the fingers, scrolling down moves the page up"),
+    o("input", "mouse_natural", Flag, "off", "mouse wheel: the same reversed scrolling, kept apart because a wheel usually wants it off"),
     o("input", "accel", Num(-1.0, 1.0), "0", "pointer speed from -1 (slowest) to 1 (fastest); 0 is libinput's own default"),
     o("input", "repeat_rate", Num(1.0, 100.0), "25", "keys per second while a key is held"),
     o("input", "repeat_delay", Num(100.0, 2000.0), "600", "milliseconds before a held key starts repeating"),
