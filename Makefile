@@ -3,6 +3,7 @@
 #   make run    run nested inside your current compositor, with kitty
 #   make clipboard   same as run, with the clipboard shared with the host
 #   make test   run the satellites' unit tests (cargo test)
+#   make check   build the compositor, run the unit tests and clippy: run it before you push
 #   make install   seiza + the satellites (starfield wallpaper, bar, session menu, launcher, lock screen, widgets, settings, constellation editor, constellation view) into $(PREFIX)/bin; Seiza autostarts them
 #   make install-session   list Seiza as a session in SDDM/GDM (asks for sudo: it writes /usr/share/wayland-sessions)
 #   seiza-update   (installed by make install) rebuild, install and restart the satellites from inside the session
@@ -45,6 +46,9 @@ clipboard: seiza
 
 test:
 	cargo test --quiet --manifest-path satellites/Cargo.toml
+
+check: seiza test
+	cargo clippy --quiet --manifest-path satellites/Cargo.toml --all-targets -- -D warnings
 
 PREFIX ?= $(HOME)/.local
 
@@ -91,4 +95,4 @@ install-session:
 clean:
 	rm -f seiza src/figures-builtin.h src/xdg-shell-protocol.h src/wlr-layer-shell-unstable-v1-protocol.h
 
-.PHONY: all run clipboard test install install-session clean
+.PHONY: all run clipboard test check install install-session clean
