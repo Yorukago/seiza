@@ -165,6 +165,7 @@ void output_request_state(struct wl_listener *listener, void *data) {
 	const struct wlr_output_event_request_state *event = data;
 	wlr_output_commit_state(output->wlr_output, event->state);
 	place_corners(output);
+	relayout_all(output->server); /* a new size moves the screen centre and what is clipped */
 }
 
 /* A new output looks at a star: the first at the first star, a later one at the star after the primary's (wrapping),
@@ -190,6 +191,29 @@ static void output_init_camera(struct tinywl_server *server, struct tinywl_outpu
 	}
 }
 
+/* A window whose output is gone goes to `to` (NULL when no output is left) with the world position it had; one that
+ * would then be out of sight is moved to the centre of the view, so unplugging a monitor never loses a window. */
+static void window_adopt(struct tinywl_toplevel *tl, struct tinywl_output *to) {
+	tl->home = to;
+	if (!to) {
+		return;
+	}
+	struct wlr_box g = tl_geometry(tl), b;
+	output_box(to, &b);
+	double lx, ly;
+	cam_to_layout(&to->cam, b.x, b.y, tl->wx + g.x + g.width / 2.0, tl->wy + g.y + g.height / 2.0, &lx, &ly);
+	if (lx >= b.x && lx < b.x + b.width && ly >= b.y && ly < b.y + b.height) {
+		return;
+	}
+	double hx, hy, cx, cy;
+	output_half(to, &hx, &hy);
+	cam_to_world(&to->cam, b.x, b.y, b.x + hx, b.y + hy, &cx, &cy);
+	tl->wx = cx - (g.x + g.width / 2.0);
+	tl->wy = cy - (g.y + g.height / 2.0);
+	struct star *s = star_at(tl->server, cx, cy);
+	tl->star = s ? s : tl->star;
+}
+
 static bool g_lost_all_outputs; /* the last monitor went away, taking the satellites' layer surfaces with it */
 void output_destroy(struct wl_listener *listener, void *data) {
 	struct tinywl_output *output = wl_container_of(listener, output, destroy);
@@ -209,20 +233,32 @@ void output_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&output->request_state.link);
 	wl_list_remove(&output->destroy.link);
 	wl_list_remove(&output->link);
+	struct tinywl_server *server = output->server;
 	ghosts_forget(output);
-	struct tinywl_output *to = primary_output(output->server); /* NULL when it was the last one */
+	if (server->grabbed_toplevel && server->grabbed_toplevel->home == output) { /* a drag that began here ends with it */
+		server->cursor_mode = TINYWL_CURSOR_PASSTHROUGH;
+		server->grabbed_toplevel = NULL;
+	}
+	if (server->pan_output == output) {
+		server->pan_output = NULL;
+		server->cursor_mode = TINYWL_CURSOR_PASSTHROUGH;
+	}
+	if (output->overview) { /* the star markers are not shown on any other output */
+		server->hover_star = NULL;
+		server->drag_star = NULL;
+	}
+	struct tinywl_output *to = primary_output(server); /* NULL when it was the last one */
 	struct tinywl_toplevel *tl;
-	wl_list_for_each(tl, &output->server->all_toplevels, all_link) {
-		tl->home = tl->home == output ? to : tl->home;
+	wl_list_for_each(tl, &server->all_toplevels, all_link) {
+		if (tl->home == output) {
+			window_adopt(tl, to);
+		}
 	}
 	struct xunmanaged *um;
-	wl_list_for_each(um, &output->server->unmanaged, link) {
+	wl_list_for_each(um, &server->unmanaged, link) {
 		um->home = um->home == output ? to : um->home;
 	}
-	if (output->server->pan_output == output) {
-		output->server->pan_output = NULL;
-	}
-	relayout_all(output->server);
+	relayout_all(server);
 	g_lost_all_outputs = wl_list_empty(&output->server->outputs);
 	free(output);
 }
