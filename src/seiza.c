@@ -303,10 +303,6 @@ void layout_toplevel(struct tinywl_toplevel *tl) {
 	 * helper windows exist long before, or without ever, being shown) gets no frame either. */
 	struct wlr_surface *surface = tl_surface(tl);
 	wlr_scene_node_set_enabled(&tl->scene_tree->node, surface && surface->mapped && !tl->server->overview);
-	if (tl->star) {
-		/* a window can be anywhere on the canvas, but its top edge stays below the bar (usable.y is 0 until a bar exists) */
-		tl->wy = fmax(tl->wy, tl->star->cy - STAR_H / 2.0 + (tl->mode ? 0 : tl->server->usable.y - tl->server->full.y));
-	}
 	struct wlr_box geo = tl_geometry(tl); /* the smaller window keeps its centre */
 	if (!tl->xsurface) {
 		wlr_scene_subsurface_tree_set_clip(&tl->scene_tree->node, &geo); /* cut off a CSD shadow margin */
