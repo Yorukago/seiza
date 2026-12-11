@@ -47,6 +47,8 @@
 #include <wlr/types/wlr_idle_inhibit_v1.h>
 #include <wlr/xwayland.h>
 #include <wlr/types/wlr_viewporter.h>
+#include <wlr/types/wlr_cursor_shape_v1.h>
+#include <wlr/types/wlr_xdg_activation_v1.h>
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_xcursor_manager.h>
@@ -189,6 +191,8 @@ struct tinywl_server {
 	struct wlr_seat *seat;
 	struct wl_listener new_input;
 	struct wl_listener request_cursor;
+	struct wl_listener request_shape; /* cursor-shape-v1: a client asks for a named cursor */
+	struct wl_listener request_activate; /* xdg-activation-v1: a client asks for a window to be raised */
 	struct wl_listener pointer_focus_change;
 	struct wlr_pointer_constraints_v1 *constraints;
 	struct wlr_relative_pointer_manager_v1 *relative_pointer;
@@ -548,6 +552,8 @@ void server_new_pointer(struct tinywl_server *server,
 		struct wlr_input_device *device);
 void server_new_input(struct wl_listener *listener, void *data);
 void seat_request_cursor(struct wl_listener *listener, void *data);
+void seat_request_shape(struct wl_listener *listener, void *data);
+void seat_request_activate(struct wl_listener *listener, void *data);
 void constraint_destroyed(struct wl_listener *listener, void *data);
 void constraint_set(struct tinywl_server *server, struct wlr_pointer_constraint_v1 *c);
 void server_new_constraint(struct wl_listener *listener, void *data);

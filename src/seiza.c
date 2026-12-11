@@ -711,6 +711,12 @@ int main(int argc, char *argv[]) {
 	server.request_cursor.notify = seat_request_cursor;
 	wl_signal_add(&server.seat->events.request_set_cursor,
 			&server.request_cursor);
+	struct wlr_cursor_shape_manager_v1 *shapes = wlr_cursor_shape_manager_v1_create(server.wl_display, 1);
+	server.request_shape.notify = seat_request_shape;
+	wl_signal_add(&shapes->events.request_set_shape, &server.request_shape);
+	struct wlr_xdg_activation_v1 *activation = wlr_xdg_activation_v1_create(server.wl_display);
+	server.request_activate.notify = seat_request_activate;
+	wl_signal_add(&activation->events.request_activate, &server.request_activate);
 	server.pointer_focus_change.notify = seat_pointer_focus_change;
 	wl_signal_add(&server.seat->pointer_state.events.focus_change,
 			&server.pointer_focus_change);
@@ -797,6 +803,8 @@ int main(int argc, char *argv[]) {
 
 	wl_list_remove(&server.new_input.link);
 	wl_list_remove(&server.request_cursor.link);
+	wl_list_remove(&server.request_shape.link);
+	wl_list_remove(&server.request_activate.link);
 	wl_list_remove(&server.pointer_focus_change.link);
 	wl_list_remove(&server.request_set_selection.link);
 

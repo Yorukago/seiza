@@ -219,6 +219,32 @@ void seat_request_cursor(struct wl_listener *listener, void *data) {
 	}
 }
 
+void seat_request_shape(struct wl_listener *listener, void *data) {
+	struct tinywl_server *server = wl_container_of(listener, server, request_shape);
+	struct wlr_cursor_shape_manager_v1_request_set_shape_event *event = data;
+	/* only the client that has the pointer may change it, as with a cursor surface */
+	if (event->device_type == WLR_CURSOR_SHAPE_MANAGER_V1_DEVICE_TYPE_POINTER &&
+			server->seat->pointer_state.focused_client == event->seat_client) {
+		wlr_cursor_set_xcursor(server->cursor, server->cursor_mgr, wlr_cursor_shape_v1_name(event->shape));
+	}
+}
+
+/* A program asks to be shown (a link clicked in a chat app, a notification): fly to its star and focus it. */
+void seat_request_activate(struct wl_listener *listener, void *data) {
+	struct tinywl_server *server = wl_container_of(listener, server, request_activate);
+	struct wlr_xdg_activation_v1_request_activate_event *event = data;
+	struct tinywl_toplevel *tl;
+	wl_list_for_each(tl, &server->toplevels, link) {
+		if (tl_surface(tl) == event->surface) {
+			if (tl->star && tl->star != server->current_star) {
+				fly_to_star(server, tl->star);
+			}
+			focus_toplevel(tl);
+			return;
+		}
+	}
+}
+
 /* A program (a game, through XWayland) can lock the pointer: it then reads raw motion and the cursor stays put.
  * shortcut: only a lock holds the pointer, a confine is accepted but not enforced; upgrade if a game needs real confinement. */
 void constraint_destroyed(struct wl_listener *listener, void *data) {
