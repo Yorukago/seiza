@@ -134,7 +134,16 @@ pub fn run() -> zbus::Result<()> {
     let locale = std::env::var("LANG").unwrap_or_else(|_| "en_US.UTF-8".into());
     authority.call_method("RegisterAuthenticationAgent", &(subject, locale, PATH))?;
     eprintln!("seiza-polkit: the authentication agent for session {session}");
+    // a restarted session must not leave this agent holding the registration: leave when the compositor's socket is gone
+    let socket = std::env::var("WAYLAND_DISPLAY").ok().map(|d| match std::env::var("XDG_RUNTIME_DIR") {
+        Ok(dir) if !d.starts_with('/') => format!("{dir}/{d}"),
+        _ => d,
+    });
     loop {
-        std::thread::park();
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        if socket.as_deref().is_some_and(|p| !std::path::Path::new(p).exists()) {
+            eprintln!("seiza-polkit: the compositor is gone, leaving");
+            return Ok(());
+        }
     }
 }
