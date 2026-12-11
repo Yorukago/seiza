@@ -96,6 +96,10 @@ void reset_cursor_mode(struct tinywl_server *server) {
 void process_cursor_move(struct tinywl_server *server) {
 	/* Move the grabbed toplevel to the new position. */
 	struct tinywl_toplevel *toplevel = server->grabbed_toplevel;
+	struct tinywl_output *under = output_at(server, server->cursor->x, server->cursor->y);
+	if (under && under != toplevel->home) { /* the cursor crossed the edge: the window goes with it */
+		toplevel_rehome(toplevel, under);
+	}
 	double cwx, cwy;
 	cursor_world(toplevel->home, server, &cwx, &cwy);
 	toplevel->wx = cwx - server->grab_x;

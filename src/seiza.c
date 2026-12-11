@@ -315,6 +315,47 @@ static bool hits_other_output(const struct tinywl_output *home, const struct cbo
 	return false;
 }
 
+/* The window `tl` goes to output `to` and stays where it is on screen: its world position is recomputed through the
+ * new camera. Its star becomes the one under its centre, else the one `to` looks at. */
+void toplevel_rehome(struct tinywl_toplevel *tl, struct tinywl_output *to) {
+	struct tinywl_server *server = tl->server;
+	struct tinywl_output *from = tl->home;
+	if (!to || to == from) {
+		return;
+	}
+	if (from) {
+		struct wlr_box fb, tb;
+		output_box(from, &fb);
+		output_box(to, &tb);
+		cam_rehome(&from->cam, fb.x, fb.y, &to->cam, tb.x, tb.y, &tl->wx, &tl->wy);
+		cam_rehome(&from->cam, fb.x, fb.y, &to->cam, tb.x, tb.y, &tl->saved_wx, &tl->saved_wy);
+		if (server->grabbed_toplevel == tl) { /* the grab offset is in world units: scale it with the zoom */
+			server->grab_x *= from->cam.zoom / to->cam.zoom;
+			server->grab_y *= from->cam.zoom / to->cam.zoom;
+		}
+	}
+	tl->home = to;
+	struct wlr_box g = tl_geometry(tl);
+	struct star *s = star_at(server, tl->wx + g.x + g.width / 2.0, tl->wy + g.y + g.height / 2.0);
+	struct star *old = tl->star;
+	tl->star = s ? s : to->current_star ? to->current_star : tl->star;
+	if (old != tl->star) {
+		tile_star(server, old); /* the windows it left behind close the gap */
+	}
+	relayout_all(server);
+}
+
+void toplevel_follow_output(struct tinywl_toplevel *tl) {
+	if (!tl->home) {
+		return;
+	}
+	struct wlr_box g = tl_geometry(tl), hb;
+	output_box(tl->home, &hb);
+	double lx, ly;
+	cam_to_layout(&tl->home->cam, hb.x, hb.y, tl->wx + g.x + g.width / 2.0, tl->wy + g.y + g.height / 2.0, &lx, &ly);
+	toplevel_rehome(tl, output_at(tl->server, lx, ly));
+}
+
 /* Put one window where world + camera + zoom say it should be, and show only what lies on its home output. */
 void layout_toplevel(struct tinywl_toplevel *tl) {
 	float alpha = open_alpha(tl);

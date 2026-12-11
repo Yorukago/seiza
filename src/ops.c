@@ -505,6 +505,7 @@ static void op_move_window(void *ud, int dx, int dy) {
 		tl->wx += dx;
 		tl->wy += dy;
 		layout_toplevel(tl);
+		toplevel_follow_output(tl);
 	}
 }
 

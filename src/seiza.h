@@ -313,6 +313,8 @@ struct star *star_create_at(struct tinywl_server *server, const char *name,
 		double cx, double cy);
 int grid_slot(struct tinywl_server *server, double *cx, double *cy);
 void relayout_all(struct tinywl_server *server);
+void toplevel_rehome(struct tinywl_toplevel *tl, struct tinywl_output *to); /* a window changes monitor and keeps its place on screen */
+void toplevel_follow_output(struct tinywl_toplevel *tl); /* ... if its centre has moved onto another monitor */
 struct wlr_box tl_geometry(const struct tinywl_toplevel *tl);
 struct wlr_surface *tl_surface(const struct tinywl_toplevel *tl);
 void zoom_at(struct tinywl_output *o, double factor);
