@@ -41,9 +41,34 @@ pub struct State {
     pub screen: (f64, f64),
     pub stars: Vec<Star>,
     pub links: Vec<(usize, usize)>, // threads joining stars, as indexes into `stars`
+    pub outputs: Vec<OutputState>,  // every monitor's own view; empty from an older Seiza. The fields above are the primary monitor's
+}
+
+/// One monitor's own view of the sky: its camera, and whether it shows the constellation.
+#[derive(Clone, Debug)]
+pub struct OutputState {
+    pub name: String,
+    pub current: String,
+    pub overview: bool,
+    pub zoom: f64,
+    pub cam: (f64, f64),
+    pub screen: (f64, f64),
 }
 
 impl State {
+    /// The view of the monitor called `output`; the primary monitor's when there is no such one (or none was asked for).
+    pub fn view_of(&self, output: Option<&str>) -> OutputState {
+        let found = output.and_then(|n| self.outputs.iter().find(|o| o.name == n));
+        found.cloned().unwrap_or_else(|| OutputState {
+            name: String::new(),
+            current: self.current.clone(),
+            overview: self.overview,
+            zoom: self.zoom,
+            cam: self.cam,
+            screen: self.screen,
+        })
+    }
+
     pub fn parse(line: &str) -> Option<State> {
         let v: serde_json::Value = serde_json::from_str(line).ok()?;
         let num = |a: &serde_json::Value, d: f64| a.as_f64().unwrap_or(d);
@@ -65,6 +90,16 @@ impl State {
                 })
                 .collect(),
             links: v["links"].as_array().map_or(vec![], |l| l.iter().filter_map(|p| Some((p[0].as_u64()? as usize, p[1].as_u64()? as usize))).collect()),
+            outputs: v["outputs"]
+                .as_array()
+                .map_or(vec![], |l| l.iter().map(|o| OutputState {
+                    name: o["name"].as_str().unwrap_or("").to_string(),
+                    current: o["current"].as_str().unwrap_or("").to_string(),
+                    overview: o["overview"].as_bool().unwrap_or(false),
+                    zoom: num(&o["zoom"], 1.0),
+                    cam: (num(&o["cam"][0], 0.0), num(&o["cam"][1], 0.0)),
+                    screen: (num(&o["screen"][0], 1920.0), num(&o["screen"][1], 1080.0)),
+                }).collect()),
         })
     }
 }
@@ -155,5 +190,22 @@ mod tests {
         let st = State::parse(r#"{"constellation":"c","stars":[{"name":"a","x":0,"y":0},{"name":"b","x":1,"y":1}],"links":[[0,1],[1,0]]}"#).unwrap();
         assert_eq!(st.links, [(0, 1), (1, 0)]);
         assert!(State::parse("not json").is_none());
+    }
+
+    #[test]
+    fn each_output_has_its_own_view() {
+        let line = r#"{"constellation":"c","current":"a","overview":false,"zoom":1.0,"cam":[10.0,20.0],"screen":[1280,720],"stars":[],"outputs":[
+            {"name":"eDP-1","current":"a","overview":false,"zoom":1.0,"cam":[10.0,20.0],"screen":[1280,720]},
+            {"name":"DP-2","current":"b","overview":true,"zoom":0.5,"cam":[-300.0,40.0],"screen":[2560,1440]}]}"#;
+        let st = State::parse(line).unwrap();
+        assert_eq!(st.outputs.len(), 2);
+        let ext = st.view_of(Some("DP-2"));
+        assert_eq!((ext.cam, ext.zoom, ext.screen, ext.overview, ext.current.as_str()), ((-300.0, 40.0), 0.5, (2560.0, 1440.0), true, "b"));
+        assert_eq!(st.view_of(Some("eDP-1")).cam, (10.0, 20.0));
+        assert_eq!(st.view_of(Some("HDMI-9")).cam, (10.0, 20.0), "an output we were not told about gets the primary's view");
+        assert_eq!(st.view_of(None).cam, (10.0, 20.0));
+        let old = State::parse(r#"{"constellation":"c","zoom":2.0,"cam":[1.0,2.0],"stars":[]}"#).unwrap();
+        assert!(old.outputs.is_empty(), "an older stream has no outputs");
+        assert_eq!((old.view_of(Some("DP-2")).cam, old.view_of(None).zoom), ((1.0, 2.0), 2.0));
     }
 }

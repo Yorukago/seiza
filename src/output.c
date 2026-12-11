@@ -266,7 +266,7 @@ void output_destroy(struct wl_listener *listener, void *data) {
 bool g_env_ready; /* WAYLAND_DISPLAY is set: programs started now can reach us */
 
 /* A monitor other than the primary one: the starfield from autostart only covers the primary, so start another
- * for this one, told where it sits in the layout. It exits when the monitor goes. */
+ * for this one, told which it is. It exits when the monitor goes. */
 void start_starfield(struct tinywl_server *server, struct tinywl_output *output) {
 	if (output->link.prev == &server->outputs) {
 		return;
@@ -276,10 +276,8 @@ void start_starfield(struct tinywl_server *server, struct tinywl_output *output)
 			return;
 		}
 	}
-	struct wlr_box b = {0};
-	wlr_output_layout_get_box(server->output_layout, output->wlr_output, &b);
 	char cmd[200];
-	snprintf(cmd, sizeof(cmd), "seiza-starfield --on %s --at %d,%d", output->wlr_output->name, b.x, b.y);
+	snprintf(cmd, sizeof(cmd), "seiza-starfield --on %s", output->wlr_output->name);
 	op_spawn(server, cmd);
 }
 
