@@ -8,8 +8,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod paper;
+
+use paper::{Backdrop, Paper};
 use seiza_common::{
-    palette::palette,
+    palette::{hex, palette},
     art,
     draw::{load_font, Canvas, Text},
 };
@@ -40,6 +43,7 @@ use smithay_client_toolkit::{
 };
 
 const FRAME: Duration = Duration::from_millis(33);
+const CALM: Duration = Duration::from_millis(500); // the wait between looks when a still backdrop has nothing to draw
 
 /// What we need from the compositor's state line.
 #[derive(Clone, Copy)]
@@ -224,6 +228,12 @@ struct Starfield {
     bg_origin: (f32, f32), // the parallax offset the nebula was made for
     bg_size: (usize, usize),
     frame: Vec<u32>,
+    backdrop: Backdrop, // `background` in ~/.config/seiza/sky: stars, or a notebook page of dots, grid or lines
+    paper: Paper,
+    spacing: f32,
+    sky_gen: u32,                  // bumped when the compositor sends new stars
+    drawn: Option<[i64; 8]>,       // what the last frame of a still backdrop showed; the same again means nothing to draw
+    calm: bool,                    // nothing is moving, so the timer can slow down
     start: Instant,
     last: Instant,
 }
@@ -440,24 +450,45 @@ impl Starfield {
             return;
         }
         let (w, h) = (self.width as usize, self.height as usize);
+        if self.backdrop != Backdrop::Stars {
+            // A notebook page does not twinkle: draw only when the camera, the stars or the size changed.
+            let sig = [(self.cur.x * 8.0).round() as i64, (self.cur.y * 8.0).round() as i64, (self.cur.zoom * 10000.0).round() as i64, (self.target.x * 8.0).round() as i64, (self.target.y * 8.0).round() as i64, w as i64 * 100000 + h as i64, self.overview as i64, self.sky_gen as i64];
+            if self.drawn == Some(sig) && !self.overview && self.art_a < 0.002 && std::env::var_os("SEIZA_STARFIELD_DUMP").is_none() {
+                self.calm = true;
+                return;
+            }
+            self.drawn = Some(sig);
+            self.calm = false;
+        }
         let drawing = Instant::now();
         let (wcx, wcy) = ((self.cur.x + w as f64 / 2.0) / self.cur.zoom, (self.cur.y + h as f64 / 2.0) / self.cur.zoom); // the world point at this monitor's centre
-        let (dx, dy) = self.nebula(wcx, wcy);
-        self.frame.clear();
-        let bw = w + 2 * NEBULA_MARGIN;
-        for y in 0..h {
-            let at = (y as i32 + dy + NEBULA_MARGIN as i32) as usize * bw + (dx + NEBULA_MARGIN as i32) as usize;
-            self.frame.extend_from_slice(&self.bg[at..at + w]);
+        let still = self.backdrop != Backdrop::Stars;
+        if still {
+            paper::draw(&mut self.frame, w, h, self.cur.x as f32, self.cur.y as f32, self.cur.zoom as f32, self.spacing, self.backdrop, self.paper);
+        } else {
+            let (dx, dy) = self.nebula(wcx, wcy);
+            self.frame.clear();
+            let bw = w + 2 * NEBULA_MARGIN;
+            for y in 0..h {
+                let at = (y as i32 + dy + NEBULA_MARGIN as i32) as usize * bw + (dx + NEBULA_MARGIN as i32) as usize;
+                self.frame.extend_from_slice(&self.bg[at..at + w]);
+            }
         }
         let t = self.start.elapsed().as_secs_f32();
-        self.stars(wcx, wcy, t);
-        self.seiza_stars(t);
+        if !still {
+            self.stars(wcx, wcy, t);
+        }
+        if !still || self.overview {
+            self.seiza_stars(if still { 0.0 } else { t });
+        }
         let want = if self.overview && self.art.is_some() { 1.0 } else { 0.0 };
         self.art_a += (want - self.art_a) * (1.0 - (-dt as f32 * 2.5).exp());
         if self.overview {
             self.constellation_view(t);
         }
-        self.shooting_stars(dt as f32);
+        if !still {
+            self.shooting_stars(dt as f32);
+        }
         if std::env::var_os("SEIZA_STARFIELD_TIMING").is_some() { // how long a frame takes to draw, averaged over 120
             self.spent += drawing.elapsed();
             self.frames += 1;
@@ -595,6 +626,16 @@ fn main() {
         bg_origin: (0.0, 0.0),
         bg_size: (0, 0),
         frame: Vec::new(),
+        backdrop: Backdrop::parse(&seiza_common::config::get("sky", "background").unwrap_or_default()),
+        paper: {
+            let pal = palette();
+            let custom = seiza_common::config::get("sky", "paper_color").and_then(|c| hex(&c));
+            Paper::new(&seiza_common::config::get("sky", "paper").unwrap_or_default(), custom, pal.sky, pal.text)
+        },
+        spacing: seiza_common::config::get("sky", "spacing").and_then(|v| v.trim().parse().ok()).unwrap_or(32.0),
+        sky_gen: 0,
+        drawn: None,
+        calm: false,
         start: Instant::now(),
         last: Instant::now(),
     };
@@ -605,12 +646,15 @@ fn main() {
 
     let (tx, rx) = channel::channel();
     thread::spawn(move || read_state(tx));
+    let qh_rx = qh.clone();
     handle
-        .insert_source(rx, |ev, _, app: &mut Starfield| {
+        .insert_source(rx, move |ev, _, app: &mut Starfield| {
             if let channel::Event::Msg(m) = ev {
                 app.target = Cam { x: m.cam.x + app.at.0, y: m.cam.y + app.at.1, ..m.cam }; // the camera, seen from this monitor
                 app.overview = m.overview;
                 app.sky_stars = m.stars;
+                app.sky_gen = app.sky_gen.wrapping_add(1);
+                app.calm = false;
                 app.sky_links = m.links;
                 // Look for a figure only when a star has actually moved.
                 let key: Vec<(i64, i64)> = app.sky_stars.iter().map(|s| (s.x as i64, s.y as i64)).collect();
@@ -619,13 +663,16 @@ fn main() {
                     app.art = art::find(&pos);
                     app.art_key = key;
                 }
+                if app.backdrop != Backdrop::Stars {
+                    app.tick(&qh_rx); // a still page draws at once; the slow timer would make a pan start late
+                }
             }
         })
         .unwrap();
     handle
         .insert_source(Timer::from_duration(FRAME), move |_, _, app| {
             app.tick(&qh);
-            TimeoutAction::ToDuration(FRAME)
+            TimeoutAction::ToDuration(if app.calm { CALM } else { FRAME })
         })
         .unwrap();
 

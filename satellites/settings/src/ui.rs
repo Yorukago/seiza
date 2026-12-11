@@ -68,6 +68,12 @@ pub fn pages() -> Vec<Page> {
                 row("look/apply", "borrow the colors", "restarts the bar, the sky and the widgets", Ctl::Button("apply"), ""),
                 tog("look/contrast_guard", "keep text readable", "swaps in cream text if a picture is too dim", "1"),
             ]),
+            card("background", vec![
+                row("sky/background", "background", "the night sky, or a notebook page that pans and zooms with your windows", Ctl::Choice(&["stars", "dots", "grid", "lines"]), "stars"),
+                row("sky/paper", "page", "dark follows the sky's colors; light is cream", Ctl::Choice(&["dark", "light"]), "dark"),
+                row("sky/paper_color", "page color", "your own, like #1a1a2e; empty uses the page above", Ctl::Path, ""),
+                row("sky/spacing", "spacing", "between the dots or lines, in pixels", Ctl::Slider(16.0, 64.0, 2.0), "32"),
+            ]),
             card("night", vec![
                 row("sky/nebula", "painted sky", "how much cloud the night shows", Ctl::Slider(0.0, 1.0, 0.05), "0.4"),
                 tog("sky/shooting", "shooting stars", "now and then", "1"),
@@ -976,7 +982,7 @@ impl Ui {
                 cv.round_rect(cx, cy, cw, ch, ch / 2.0, rgba(if focused { p.star } else { p.text }, if focused { 0.7 } else { 0.15 }));
                 cv.round_rect(cx + 1.0, cy + 1.0, cw - 2.0, ch - 2.0, ch / 2.0 - 1.0, rgba(p.sky, 1.0));
                 let hint = val.is_empty() && !focused;
-                let shown = if hint { (match r.id { "look/wallpaper" => "~/pictures/sky.jpg", "keyboard/layout" => "us", "motion/curve" => "0.25,0.1,0.25,1", _ => "kitty" }).to_string() } else { val.clone() };
+                let shown = if hint { (match r.id { "look/wallpaper" => "~/pictures/sky.jpg", "sky/paper_color" => "#1a1a2e", "keyboard/layout" => "us", "motion/curve" => "0.25,0.1,0.25,1", _ => "kitty" }).to_string() } else { val.clone() };
                 // keep the tail of a long path in view
                 let tail: String = shown.chars().rev().scan(0.0, |acc, c| { *acc += self.t13.glyph(c).0.advance_width; (*acc < cw - 36.0).then_some(c) }).collect::<Vec<_>>().into_iter().rev().collect();
                 let end = self.t13.draw(cv, cx + 18.0, cy + ch / 2.0 + 5.0, &tail, rgba(p.text, if hint { 0.3 } else { 1.0 }));
@@ -1237,7 +1243,7 @@ mod tests {
             let slider = row("sky/nebula");
             assert!(slider.ctl_box.1 > slider.row.1 + 50.0, "a slider is under its words");
             assert!(row("look/style").ctl_box.1 > row("look/style").row.1 + 50.0, "four segments do not fit beside the words");
-            assert!(lay.cards.len() == 2 && lay.total > 0.0);
+            assert!(lay.cards.len() == 3 && lay.total > 0.0);
         });
     }
 }
