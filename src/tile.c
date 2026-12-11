@@ -65,9 +65,8 @@ void tile_star(struct tinywl_server *server, struct star *s) {
 			tw = aw - mw - gap;
 		}
 		tl_set_size(w[i], tw, th);
-		struct wlr_box g = tl_geometry(w[i]);
-		w[i]->wx = x - g.x;
-		w[i]->wy = y - g.y;
+		w[i]->wx = x;
+		w[i]->wy = y;
 		layout_toplevel(w[i]);
 	}
 }

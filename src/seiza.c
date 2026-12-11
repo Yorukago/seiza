@@ -340,7 +340,7 @@ void toplevel_rehome(struct tinywl_toplevel *tl, struct tinywl_output *to) {
 	}
 	tl->home = to;
 	struct wlr_box g = tl_geometry(tl);
-	struct star *s = star_at(server, tl->wx + g.x + g.width / 2.0, tl->wy + g.y + g.height / 2.0);
+	struct star *s = star_at(server, tl->wx + g.width / 2.0, tl->wy + g.height / 2.0);
 	struct star *old = tl->star;
 	tl->star = s ? s : to->current_star ? to->current_star : tl->star;
 	if (old != tl->star) {
@@ -356,7 +356,7 @@ void toplevel_follow_output(struct tinywl_toplevel *tl) {
 	struct wlr_box g = tl_geometry(tl), hb;
 	output_box(tl->home, &hb);
 	double lx, ly;
-	cam_to_layout(&tl->home->cam, hb.x, hb.y, tl->wx + g.x + g.width / 2.0, tl->wy + g.y + g.height / 2.0, &lx, &ly);
+	cam_to_layout(&tl->home->cam, hb.x, hb.y, tl->wx + g.width / 2.0, tl->wy + g.height / 2.0, &lx, &ly);
 	toplevel_rehome(tl, output_at(tl->server, lx, ly));
 }
 

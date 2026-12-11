@@ -73,8 +73,8 @@ void reset_cursor_mode(struct tinywl_server *server) {
 	struct star *from = tl ? tl->star : NULL;
 	if (server->cursor_mode == TINYWL_CURSOR_MOVE && tl) {
 		struct wlr_box g = tl_geometry(tl);
-		struct star *s = star_at(server, tl->wx + g.x + g.width / 2.0,
-			tl->wy + g.y + g.height / 2.0);
+		struct star *s = star_at(server, tl->wx + g.width / 2.0,
+			tl->wy + g.height / 2.0);
 		if (s) {
 			tl->star = s;
 		}
@@ -151,9 +151,8 @@ void process_cursor_resize(struct tinywl_server *server) {
 		}
 	}
 
-	struct wlr_box geo = tl_geometry(toplevel), *geo_box = &geo;
-	toplevel->wx = new_left - geo_box->x;
-	toplevel->wy = new_top - geo_box->y;
+	toplevel->wx = new_left;
+	toplevel->wy = new_top;
 	layout_toplevel(toplevel);
 
 	int new_width = new_right - new_left;
@@ -412,8 +411,8 @@ void server_cursor_button(struct wl_listener *listener, void *data) {
 				double mid_x, mid_y;
 				struct wlr_box hb;
 				output_box(toplevel->home, &hb);
-				cam_to_layout(&toplevel->home->cam, hb.x, hb.y, toplevel->wx + geo->x + geo->width / 2.0,
-					toplevel->wy + geo->y + geo->height / 2.0, &mid_x, &mid_y);
+				cam_to_layout(&toplevel->home->cam, hb.x, hb.y, toplevel->wx + geo->width / 2.0,
+					toplevel->wy + geo->height / 2.0, &mid_x, &mid_y);
 				uint32_t edges = (server->cursor->x < mid_x ? WLR_EDGE_LEFT : WLR_EDGE_RIGHT) |
 					(server->cursor->y < mid_y ? WLR_EDGE_TOP : WLR_EDGE_BOTTOM);
 				begin_interactive(toplevel, TINYWL_CURSOR_RESIZE, edges);

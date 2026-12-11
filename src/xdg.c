@@ -148,16 +148,16 @@ void begin_interactive(struct tinywl_toplevel *toplevel,
 	} else {
 		struct wlr_box geometry = tl_geometry(toplevel), *geo_box = &geometry;
 
-		double border_x = (toplevel->wx + geo_box->x) +
+		double border_x = toplevel->wx +
 			((edges & WLR_EDGE_RIGHT) ? geo_box->width : 0);
-		double border_y = (toplevel->wy + geo_box->y) +
+		double border_y = toplevel->wy +
 			((edges & WLR_EDGE_BOTTOM) ? geo_box->height : 0);
 		server->grab_x = cur_wx - border_x;
 		server->grab_y = cur_wy - border_y;
 
 		server->grab_geobox = *geo_box;
-		server->grab_geobox.x += lround(toplevel->wx);
-		server->grab_geobox.y += lround(toplevel->wy);
+		server->grab_geobox.x = lround(toplevel->wx);
+		server->grab_geobox.y = lround(toplevel->wy);
 
 		server->resize_edges = edges;
 	}

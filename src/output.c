@@ -208,15 +208,15 @@ static void window_adopt(struct tinywl_toplevel *tl, struct tinywl_output *to) {
 	struct wlr_box g = tl_geometry(tl), b;
 	output_box(to, &b);
 	double lx, ly;
-	cam_to_layout(&to->cam, b.x, b.y, tl->wx + g.x + g.width / 2.0, tl->wy + g.y + g.height / 2.0, &lx, &ly);
+	cam_to_layout(&to->cam, b.x, b.y, tl->wx + g.width / 2.0, tl->wy + g.height / 2.0, &lx, &ly);
 	if (lx >= b.x && lx < b.x + b.width && ly >= b.y && ly < b.y + b.height) {
 		return;
 	}
 	double hx, hy, cx, cy;
 	output_half(to, &hx, &hy);
 	cam_to_world(&to->cam, b.x, b.y, b.x + hx, b.y + hy, &cx, &cy);
-	tl->wx = cx - (g.x + g.width / 2.0);
-	tl->wy = cy - (g.y + g.height / 2.0);
+	tl->wx = cx - g.width / 2.0;
+	tl->wy = cy - g.height / 2.0;
 	struct star *s = star_at(tl->server, cx, cy);
 	tl->star = s ? s : tl->star;
 }
