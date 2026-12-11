@@ -26,6 +26,7 @@
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_data_control_v1.h>
+#include <wlr/types/wlr_virtual_keyboard_v1.h>
 #include <wlr/types/wlr_screencopy_v1.h>
 #include <wlr/types/wlr_pointer_constraints_v1.h>
 #include <wlr/types/wlr_pointer_gestures_v1.h>
@@ -184,6 +185,7 @@ struct tinywl_server {
 
 	struct wlr_seat *seat;
 	struct wl_listener new_input;
+	struct wl_listener new_virtual_keyboard; /* virtual-keyboard-v1: wtype, on-screen keyboards */
 	struct wl_listener request_cursor;
 	struct wl_listener request_shape; /* cursor-shape-v1: a client asks for a named cursor */
 	struct wl_listener request_activate; /* xdg-activation-v1: a client asks for a window to be raised */
@@ -580,6 +582,7 @@ void server_new_keyboard(struct tinywl_server *server,
 void server_new_pointer(struct tinywl_server *server,
 		struct wlr_input_device *device);
 void server_new_input(struct wl_listener *listener, void *data);
+void server_new_virtual_keyboard(struct wl_listener *listener, void *data);
 void seat_request_cursor(struct wl_listener *listener, void *data);
 void seat_request_shape(struct wl_listener *listener, void *data);
 void seat_request_activate(struct wl_listener *listener, void *data);
