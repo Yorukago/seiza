@@ -96,14 +96,21 @@ void surface_deactivate(struct wlr_surface *surface) {
 
 /* Fit the frame around the window's current geometry and color it by focus. */
 void frame_fit(struct wlr_scene_rect *border, struct wlr_scene_shadow *glow, const struct wlr_box *g,
-		double z, bool shown, bool focused, float a) {
+		double z, bool shown, bool focused, float a, const struct fview *view) {
 	int t = BORDER_W;
 	int r = lround(WIN_RADIUS * z);
 	int gx = 0, gy = 0; /* wlroots puts the geometry origin at the window's origin: a CSD shadow margin is cut off */
 	int gw = lround(g->width * z), gh = lround(g->height * z);
-	wlr_scene_node_set_enabled(&border->node, shown);
-	wlr_scene_node_set_enabled(&glow->node, shown);
-	wlr_scene_rect_set_size(border, gw + 2 * t, gh + 2 * t);
+	struct wlr_box br = {gx - t, gy - t, gw + 2 * t, gh + 2 * t};
+	bool border_shown = shown;
+	if (view) { /* the border is a plain rectangle: cut it to the home output by arithmetic */
+		struct wlr_box cut;
+		border_shown = shown && wlr_box_intersection(&cut, &br, &view->clip);
+		br = border_shown ? cut : br;
+	}
+	wlr_scene_node_set_enabled(&border->node, border_shown);
+	wlr_scene_node_set_enabled(&glow->node, shown && !(view && view->hide_glow)); /* a blur cannot be cut: it goes while it would show elsewhere */
+	wlr_scene_rect_set_size(border, br.width, br.height);
 	wlr_scene_rect_set_corner_radius(border, r + t);
 	float bc[4], gc[4]; /* colours are premultiplied, so alpha scales every channel */
 	for (int i = 0; i < 4; i++) {
@@ -111,7 +118,7 @@ void frame_fit(struct wlr_scene_rect *border, struct wlr_scene_shadow *glow, con
 		gc[i] = (focused ? GLOW_FOCUSED : GLOW_IDLE)[i] * a;
 	}
 	wlr_scene_rect_set_color(border, bc);
-	wlr_scene_node_set_position(&border->node, gx - t, gy - t);
+	wlr_scene_node_set_position(&border->node, br.x, br.y);
 	int bloom = 2 * GLOW_SIGMA;
 	wlr_scene_shadow_set_size(glow, gw + 2 * t + 2 * bloom, gh + 2 * t + 2 * bloom);
 	wlr_scene_shadow_set_corner_radius(glow, r + t);
@@ -123,7 +130,7 @@ void update_border(struct tinywl_toplevel *tl) {
 	struct wlr_box geo = tl_geometry(tl);
 	bool focused = tl_surface(tl) && tl->server->seat->keyboard_state.focused_surface == tl_surface(tl);
 	frame_fit(tl->border, tl->glow, &geo, tl_zoom(tl) * (1 - OPEN_POPIN * tl->faded), !tl->mode, focused,
-		fminf(1.0f, fmaxf(0.0f, 1.0f - tl->faded)));
+		fminf(1.0f, fmaxf(0.0f, 1.0f - tl->faded)), &tl->view);
 }
 
 /* SEIZA stars. Territory size and grid spacing, in world units. New stars are
@@ -293,7 +300,22 @@ static void scale_buffer(struct wlr_scene_buffer *sb, int sx, int sy, void *data
 	wlr_scene_buffer_set_opacity(sb, arg->opacity);
 }
 
-/* Put one window where world + camera + zoom say it should be. */
+/* True if any part of `r` (layout coordinates) lies on an output other than `home`. */
+static bool hits_other_output(const struct tinywl_output *home, const struct cbox *r) {
+	struct tinywl_output *o;
+	wl_list_for_each(o, &home->server->outputs, link) {
+		struct wlr_box b;
+		struct cbox ob, hit;
+		output_box(o, &b);
+		ob = (struct cbox){b.x, b.y, b.width, b.height};
+		if (o != home && cbox_clip(r, &ob, &hit)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* Put one window where world + camera + zoom say it should be, and show only what lies on its home output. */
 void layout_toplevel(struct tinywl_toplevel *tl) {
 	float alpha = open_alpha(tl);
 	tl->faded = 1.0f - alpha;
@@ -308,12 +330,33 @@ void layout_toplevel(struct tinywl_toplevel *tl) {
 	/* The constellation view shows no windows, and a window that is not on screen (an X11 program's
 	 * helper windows exist long before, or without ever, being shown) gets no frame either. */
 	struct wlr_surface *surface = tl_surface(tl);
-	wlr_scene_node_set_enabled(&tl->scene_tree->node, surface && surface->mapped && !tl->home->overview);
+	bool shown = surface && surface->mapped && !tl->home->overview;
 	struct wlr_box geo = tl_geometry(tl); /* the smaller window keeps its centre */
-	if (!tl->xsurface) {
-		wlr_scene_subsurface_tree_set_clip(&tl->scene_tree->node, &geo); /* cut off a CSD shadow margin */
+	int px = offx + lround(tl->wx * z + (z - pz) * geo.width / 2), py = offy + lround(tl->wy * z + (z - pz) * geo.height / 2);
+	/* Where the window's geometry is in the layout, and how much of it is on its home output. */
+	struct cbox win = {px, py, lround(geo.width * pz), lround(geo.height * pz)}, home_box = {ob.x, ob.y, ob.width, ob.height}, vis;
+	bool inside = cbox_clip(&win, &home_box, &vis);
+	struct wlr_box crop = geo; /* the part of the surface that is drawn, in surface coordinates */
+	if (inside && !tl->xsurface) {
+		int cx1 = geo.width, cy1 = geo.height;
+		/* Cut inwards, so that a rounding error can never put a pixel on the neighbouring monitor. */
+		int cx0 = vis.x == win.x ? 0 : (int)ceil((vis.x - px) / pz);
+		int cy0 = vis.y == win.y ? 0 : (int)ceil((vis.y - py) / pz);
+		cx1 = vis.x + vis.w == win.x + win.w ? geo.width : (int)floor((vis.x + vis.w - px) / pz);
+		cy1 = vis.y + vis.h == win.y + win.h ? geo.height : (int)floor((vis.y + vis.h - py) / pz);
+		inside = cx1 > cx0 && cy1 > cy0;
+		crop = (struct wlr_box){geo.x + cx0, geo.y + cy0, cx1 - cx0, cy1 - cy0};
 	}
-	wlr_scene_node_set_position(&tl->scene_tree->node, offx + lround(tl->wx * z + (z - pz) * geo.width / 2), offy + lround(tl->wy * z + (z - pz) * geo.height / 2));
+	int bloom = BORDER_W + 2 * GLOW_SIGMA; /* the glow reaches this far past the window */
+	struct cbox glow_box = {win.x - bloom, win.y - bloom, win.w + 2 * bloom, win.h + 2 * bloom};
+	bool near_other = hits_other_output(tl->home, &glow_box);
+	/* shortcut: an X11 window cannot be cropped, so it goes while any of it would show on another monitor; upgrade if X11 programs need to straddle the seam. */
+	wlr_scene_node_set_enabled(&tl->scene_tree->node, shown && inside && !(tl->xsurface && hits_other_output(tl->home, &win)));
+	if (!tl->xsurface) {
+		wlr_scene_subsurface_tree_set_clip(&tl->scene_tree->node, &crop); /* cuts off a CSD shadow margin, and what is past the output */
+	}
+	wlr_scene_node_set_position(&tl->scene_tree->node, px, py); /* the clip only crops: the geometry's corner stays at the node */
+	tl->view = (struct fview){{ob.x - px, ob.y - py, ob.width, ob.height}, near_other};
 	if (tl->xsurface && surface && surface->mapped && tl->xsurface->width && tl->xsurface->height &&
 			(tl->xsurface->x != 0 || tl->xsurface->y != 0)) {
 		/* Every X11 window sits at X position (0,0), whatever its place on our canvas: X only delivers
@@ -322,7 +365,7 @@ void layout_toplevel(struct tinywl_toplevel *tl) {
 		wlr_xwayland_surface_configure(tl->xsurface, 0, 0, tl->xsurface->width, tl->xsurface->height);
 	}
 	struct scale_arg arg = {pz, tl->mode ? 0 : lround(WIN_RADIUS * pz), fminf(1.0f, fmaxf(0.0f, alpha)),
-		tl->xsurface ? NULL : surface, geo}; /* maximized windows have square corners */
+		tl->xsurface ? NULL : surface, crop}; /* maximized windows have square corners */
 	wlr_scene_node_for_each_buffer(&tl->scene_tree->node, scale_buffer, &arg);
 	update_border(tl);
 }
@@ -335,8 +378,11 @@ void layout_unmanaged(struct xunmanaged *u) {
 	double z = u->home->cam.zoom;
 	struct wlr_box ob;
 	output_box(u->home, &ob);
-	wlr_scene_node_set_position(&u->tree->node, lround(ob.x - u->home->cam.x) + lround((u->ax + u->xs->x) * z),
-		lround(ob.y - u->home->cam.y) + lround((u->ay + u->xs->y) * z));
+	int ux = lround(ob.x - u->home->cam.x) + lround((u->ax + u->xs->x) * z), uy = lround(ob.y - u->home->cam.y) + lround((u->ay + u->xs->y) * z);
+	struct cbox box = {ux, uy, lround(u->xs->width * z), lround(u->xs->height * z)};
+	/* shortcut: a menu or tooltip cannot be cropped: it goes while any of it would show on another monitor */
+	wlr_scene_node_set_enabled(&u->tree->node, !hits_other_output(u->home, &box));
+	wlr_scene_node_set_position(&u->tree->node, ux, uy);
 	struct scale_arg arg = {z, 0, 1.0f};
 	wlr_scene_node_for_each_buffer(&u->tree->node, scale_buffer, &arg);
 }

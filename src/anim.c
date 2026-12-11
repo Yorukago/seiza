@@ -90,7 +90,8 @@ static void grab_buffer(struct wlr_scene_buffer *sb, int sx, int sy, void *data)
 /* Called as a window unmaps, while its scene still shows the last frame. */
 void ghost_start(struct tinywl_toplevel *tl) {
 	struct wlr_surface *surface = tl_surface(tl);
-	if (!surface || !surface->mapped || tl->server->motion.reduce || !tl->home || tl->home->overview) {
+	if (!surface || !surface->mapped || tl->server->motion.reduce || !tl->home || tl->home->overview || tl->view.hide_glow) {
+		/* no ghost for a window whose frame reaches another monitor: it would show there */
 		return;
 	}
 	struct grab_arg a = {surface, NULL, 0, 0};
@@ -154,7 +155,7 @@ bool ghost_step(struct tinywl_server *server) {
 		wlr_scene_buffer_set_dest_size(g->buf, fmax(1, lround(g->sw * pz)), fmax(1, lround(g->sh * pz)));
 		wlr_scene_buffer_set_corner_radius(g->buf, g->mode ? 0 : lround(WIN_RADIUS * pz));
 		wlr_scene_buffer_set_opacity(g->buf, 1.0f - (float)e);
-		frame_fit(g->border, g->glow, &g->geo, pz, !g->mode, g->focused, 1.0f - (float)e);
+		frame_fit(g->border, g->glow, &g->geo, pz, !g->mode, g->focused, 1.0f - (float)e, NULL);
 	}
 	return any;
 }

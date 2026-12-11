@@ -226,6 +226,12 @@ struct tinywl_output {
 	struct wlr_box full, usable; /* the output, and what the layer surfaces (the bar) leave of it; set by layers_arrange */
 };
 
+/* How a window's frame sits in its scene tree and what of it may be drawn: the part of the window that is
+ * inside its home output (a window never shows on another monitor). */
+struct fview {
+	struct wlr_box clip;   /* the home output, in tree coordinates */
+	bool hide_glow;        /* the glow would reach another output */
+};
 struct tinywl_toplevel {
 	struct wl_list link;
 	struct wl_list all_link; /* SEIZA: in server->all_toplevels from creation to destroy, mapped or not */
@@ -239,6 +245,7 @@ struct tinywl_toplevel {
 	double wx, wy; /* SEIZA: window origin in world coordinates */
 	struct star *star; /* SEIZA: the workspace this window belongs to */
 	struct tinywl_output *home; /* SEIZA: the output it is drawn on (NULL while no output exists) */
+	struct fview view;          /* SEIZA: set by layout_toplevel; where the frame sits and what of it is drawn */
 	/* SEIZA window frame: a rounded plate behind the window (only its rim shows) and a bloom while focused. */
 	struct wlr_scene_rect *border;
 	struct wlr_scene_shadow *glow;
@@ -424,7 +431,7 @@ void tile_star(struct tinywl_server *server, struct star *s);
 void frames_all(struct tinywl_server *server);
 void update_border(struct tinywl_toplevel *tl);
 void frame_fit(struct wlr_scene_rect *border, struct wlr_scene_shadow *glow, const struct wlr_box *g,
-		double z, bool shown, bool focused, float a);
+		double z, bool shown, bool focused, float a, const struct fview *view);
 /* Outputs and their cameras (output.c). */
 struct tinywl_output *primary_output(struct tinywl_server *server); /* the first one; NULL when none */
 struct tinywl_output *output_at(struct tinywl_server *server, double lx, double ly); /* under a layout point; NULL outside all */
