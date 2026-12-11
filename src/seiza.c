@@ -263,6 +263,7 @@ struct scale_arg {
 	float opacity;
 	struct wlr_surface *root; /* an xdg window's main surface: layout_toplevel clips it to the window geometry */
 	struct wlr_box geo;
+	int bx, by; /* where the root buffer goes, from its surface tree: the geometry corner plus the cut-off part, scaled */
 };
 
 /* How far along its open animation a window is: 0 at the start, 1 at the end, past 1 while it bounces (the end clears open_t0). */
@@ -296,6 +297,9 @@ static void scale_buffer(struct wlr_scene_buffer *sb, int sx, int sy, void *data
 		return;
 	}
 	wlr_scene_buffer_set_dest_size(sb, fmax(1, lround(w * z)), fmax(1, lround(h * z)));
+	if (ss->surface == arg->root) { /* wlroots seats a cropped buffer at the crop's unscaled offset; the picture is scaled */
+		wlr_scene_node_set_position(&sb->node, arg->bx, arg->by);
+	}
 	wlr_scene_buffer_set_corner_radius(sb, arg->radius);
 	wlr_scene_buffer_set_opacity(sb, arg->opacity);
 }
@@ -406,7 +410,8 @@ void layout_toplevel(struct tinywl_toplevel *tl) {
 		wlr_xwayland_surface_configure(tl->xsurface, 0, 0, tl->xsurface->width, tl->xsurface->height);
 	}
 	struct scale_arg arg = {pz, tl->mode ? 0 : lround(WIN_RADIUS * pz), fminf(1.0f, fmaxf(0.0f, alpha)),
-		tl->xsurface ? NULL : surface, crop}; /* maximized windows have square corners */
+		tl->xsurface ? NULL : surface, crop, /* maximized windows have square corners */
+		geo.x + lround((crop.x - geo.x) * pz), geo.y + lround((crop.y - geo.y) * pz)};
 	wlr_scene_node_for_each_buffer(&tl->scene_tree->node, scale_buffer, &arg);
 	update_border(tl);
 }

@@ -97,7 +97,7 @@ void process_cursor_move(struct tinywl_server *server) {
 	/* Move the grabbed toplevel to the new position. */
 	struct tinywl_toplevel *toplevel = server->grabbed_toplevel;
 	struct tinywl_output *under = output_at(server, server->cursor->x, server->cursor->y);
-	if (under && under != toplevel->home) { /* the cursor crossed the edge: the window goes with it */
+	if (under && under != toplevel->home && !under->overview) { /* the cursor crossed the edge: the window goes with it, unless that monitor shows only stars */
 		toplevel_rehome(toplevel, under);
 	}
 	double cwx, cwy;
@@ -236,8 +236,8 @@ void process_cursor_motion(struct tinywl_server *server, uint32_t time) {
 		return;
 	}
 	/* SEIZA: in the overview the pointer only picks stars. */
-	struct tinywl_output *ov = active_output(server);
-	if (ov && ov->overview) {
+	struct tinywl_output *ov = server->drag_star ? overview_output(server) : active_output(server); /* a star drag stays on its monitor */
+	if (ov && ov->overview && server->cursor_mode == TINYWL_CURSOR_PASSTHROUGH) { /* a window drag or pan in progress ends the normal way */
 		wlr_cursor_set_xcursor(server->cursor, server->cursor_mgr, "default");
 		if (server->drag_star) {
 			if (!server->drag_moved && hypot(server->cursor->x - server->press_x, server->cursor->y - server->press_y) < 6) {
@@ -361,8 +361,8 @@ void server_cursor_button(struct wl_listener *listener, void *data) {
 
 	/* SEIZA: in the constellation view a click on a star's dot flies into it and a
 	 * drag moves the star (and its windows). */
-	struct tinywl_output *ao = active_output(server);
-	if (ao && ao->overview) {
+	struct tinywl_output *ao = server->drag_star ? overview_output(server) : active_output(server);
+	if (ao && ao->overview && server->cursor_mode == TINYWL_CURSOR_PASSTHROUGH) {
 		if (event->state == WL_POINTER_BUTTON_STATE_RELEASED && server->drag_star) {
 			struct star *d = server->drag_star, *o;
 			server->drag_star = NULL;

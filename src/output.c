@@ -168,6 +168,9 @@ void output_request_state(struct wl_listener *listener, void *data) {
 	relayout_all(output->server); /* a new size moves the screen centre and what is clipped */
 }
 
+static struct camera g_last_cam; /* where the last monitor looked when it went away (suspend: the panel unplugs for a moment) */
+static bool g_have_last_cam;
+
 /* A new output looks at a star: the first at the first star, a later one at the star after the primary's (wrapping),
  * so it opens on a fresh patch of sky. Windows left without an output (every monitor had gone) come to it. */
 static void output_init_camera(struct tinywl_server *server, struct tinywl_output *o) {
@@ -178,7 +181,11 @@ static void output_init_camera(struct tinywl_server *server, struct tinywl_outpu
 		s = wl_container_of(next == &server->stars ? server->stars.next : next, s, link);
 	}
 	o->cam = (struct camera){0, 0, 1.0};
-	if (s) {
+	if (g_have_last_cam && primary == o) { /* the only monitor is back: it picks up where it was */
+		g_have_last_cam = false;
+		o->cam = g_last_cam;
+		update_current_star(o);
+	} else if (s) {
 		output_look_at(o, s);
 	}
 	struct tinywl_toplevel *tl;
@@ -248,6 +255,10 @@ void output_destroy(struct wl_listener *listener, void *data) {
 		server->drag_star = NULL;
 	}
 	struct tinywl_output *to = primary_output(server); /* NULL when it was the last one */
+	if (!to) {
+		g_last_cam = output->cam;
+		g_have_last_cam = true;
+	}
 	struct tinywl_toplevel *tl;
 	wl_list_for_each(tl, &server->all_toplevels, all_link) {
 		if (tl->home == output) {

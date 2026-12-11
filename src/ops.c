@@ -92,6 +92,7 @@ static void stars_clear(struct tinywl_server *server) {
 		o->current_star = NULL;
 	}
 	server->hover_star = NULL;
+	server->drag_star = NULL;
 	server->nlinks = 0;
 }
 
@@ -125,6 +126,9 @@ int op_delete_star(void *ud, int n) {
 	}
 	struct star *next = wl_container_of(s->link.next == &server->stars ?
 		server->stars.next : s->link.next, next, link);
+	if (server->drag_star == s) {
+		server->drag_star = NULL;
+	}
 	int gone = 0; /* its place in the list: the threads to it go, and later stars move up one */
 	for (struct star *t = s; t->link.prev != &server->stars; ) {
 		t = wl_container_of(t->link.prev, t, link);
