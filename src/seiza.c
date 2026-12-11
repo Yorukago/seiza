@@ -122,7 +122,7 @@ void frame_fit(struct wlr_scene_rect *border, struct wlr_scene_shadow *glow, con
 void update_border(struct tinywl_toplevel *tl) {
 	struct wlr_box geo = tl_geometry(tl);
 	bool focused = tl_surface(tl) && tl->server->seat->keyboard_state.focused_surface == tl_surface(tl);
-	frame_fit(tl->border, tl->glow, &geo, tl->server->zoom * (1 - OPEN_POPIN * tl->faded), !tl->mode, focused,
+	frame_fit(tl->border, tl->glow, &geo, tl_zoom(tl) * (1 - OPEN_POPIN * tl->faded), !tl->mode, focused,
 		fminf(1.0f, fmaxf(0.0f, 1.0f - tl->faded)));
 }
 
@@ -130,18 +130,18 @@ void update_border(struct tinywl_toplevel *tl) {
  * placed on a 3-column grid, left to right, then down. */
 #define STAR_DOT 12    /* screen px, constant at any zoom */
 
-void screen_center(struct tinywl_server *server, double *x, double *y) {
-	struct wlr_box b = {0};
-	wlr_output_layout_get_box(server->output_layout, NULL, &b);
-	*x = (b.width > 0 ? b.width : 1920) / 2.0;
-	*y = (b.height > 0 ? b.height : 1080) / 2.0;
-}
-
-/* Place a star's dot for the current camera/zoom; brighten it if hovered. */
+/* Place a star's dot for the camera of the output in the constellation view; brighten it if hovered. */
 static void layout_star(struct tinywl_server *server, struct star *s) {
-	double z = server->zoom;
-	wlr_scene_node_set_enabled(&s->marker->node, server->overview);
-	int cx = lround(s->cx * z), cy = lround(s->cy * z);
+	struct tinywl_output *o = overview_output(server);
+	wlr_scene_node_set_enabled(&s->marker->node, o != NULL);
+	if (!o) {
+		return;
+	}
+	struct wlr_box ob;
+	output_box(o, &ob);
+	double lx, ly;
+	cam_to_layout(&o->cam, ob.x, ob.y, s->cx, s->cy, &lx, &ly);
+	int cx = lround(lx), cy = lround(ly);
 	float c[4] = {s->color[0], s->color[1], s->color[2], 1.0f};
 	if (server->hover_star == s) {
 		c[0] = c[1] = c[2] = 1.0f;
@@ -228,15 +228,14 @@ struct star *star_at(struct tinywl_server *server, double wx, double wy) {
 
 /* The current star follows the camera: whichever star's territory is under the
  * screen center. In empty space between stars it stays as it was. */
-void update_current_star(struct tinywl_server *server) {
-	double sx, sy;
-	screen_center(server, &sx, &sy);
-	struct star *s = star_at(server, (sx + server->cam_x) / server->zoom,
-		(sy + server->cam_y) / server->zoom);
-	if (s && s != server->current_star) {
-		server->current_star = s;
-		wlr_log(WLR_INFO, "seiza: now in %s", s->name);
-		publish_state(server);
+void update_current_star(struct tinywl_output *o) {
+	double hx, hy;
+	output_half(o, &hx, &hy);
+	struct star *st = star_at(o->server, (hx + o->cam.x) / o->cam.zoom, (hy + o->cam.y) / o->cam.zoom);
+	if (st && st != o->current_star) {
+		o->current_star = st;
+		wlr_log(WLR_INFO, "seiza: now in %s", st->name);
+		publish_state(o->server);
 	}
 }
 
@@ -298,16 +297,23 @@ static void scale_buffer(struct wlr_scene_buffer *sb, int sx, int sy, void *data
 void layout_toplevel(struct tinywl_toplevel *tl) {
 	float alpha = open_alpha(tl);
 	tl->faded = 1.0f - alpha;
-	double z = tl->server->zoom, pz = z * (1 - OPEN_POPIN * tl->faded); /* pz: zoom while popping in */
+	if (!tl->home) { /* no output at all: nothing to draw it on */
+		wlr_scene_node_set_enabled(&tl->scene_tree->node, false);
+		return;
+	}
+	double z = tl->home->cam.zoom, pz = z * (1 - OPEN_POPIN * tl->faded); /* pz: zoom while popping in */
+	struct wlr_box ob;
+	output_box(tl->home, &ob);
+	int offx = lround(ob.x - tl->home->cam.x), offy = lround(ob.y - tl->home->cam.y); /* where the world's origin is in the layout */
 	/* The constellation view shows no windows, and a window that is not on screen (an X11 program's
 	 * helper windows exist long before, or without ever, being shown) gets no frame either. */
 	struct wlr_surface *surface = tl_surface(tl);
-	wlr_scene_node_set_enabled(&tl->scene_tree->node, surface && surface->mapped && !tl->server->overview);
+	wlr_scene_node_set_enabled(&tl->scene_tree->node, surface && surface->mapped && !tl->home->overview);
 	struct wlr_box geo = tl_geometry(tl); /* the smaller window keeps its centre */
 	if (!tl->xsurface) {
 		wlr_scene_subsurface_tree_set_clip(&tl->scene_tree->node, &geo); /* cut off a CSD shadow margin */
 	}
-	wlr_scene_node_set_position(&tl->scene_tree->node, lround(tl->wx * z + (z - pz) * geo.width / 2), lround(tl->wy * z + (z - pz) * geo.height / 2));
+	wlr_scene_node_set_position(&tl->scene_tree->node, offx + lround(tl->wx * z + (z - pz) * geo.width / 2), offy + lround(tl->wy * z + (z - pz) * geo.height / 2));
 	if (tl->xsurface && surface && surface->mapped && tl->xsurface->width && tl->xsurface->height &&
 			(tl->xsurface->x != 0 || tl->xsurface->y != 0)) {
 		/* Every X11 window sits at X position (0,0), whatever its place on our canvas: X only delivers
@@ -322,29 +328,43 @@ void layout_toplevel(struct tinywl_toplevel *tl) {
 }
 
 void layout_unmanaged(struct xunmanaged *u) {
-	double z = u->server->zoom;
-	wlr_scene_node_set_position(&u->tree->node, lround((u->ax + u->xs->x) * z), lround((u->ay + u->xs->y) * z));
+	if (!u->home) {
+		wlr_scene_node_set_enabled(&u->tree->node, false);
+		return;
+	}
+	double z = u->home->cam.zoom;
+	struct wlr_box ob;
+	output_box(u->home, &ob);
+	wlr_scene_node_set_position(&u->tree->node, lround(ob.x - u->home->cam.x) + lround((u->ax + u->xs->x) * z),
+		lround(ob.y - u->home->cam.y) + lround((u->ay + u->xs->y) * z));
 	struct scale_arg arg = {z, 0, 1.0f};
 	wlr_scene_node_for_each_buffer(&u->tree->node, scale_buffer, &arg);
 }
 
-/* Re-place the canvas and every window; call after the camera or zoom changes. */
-void relayout_all(struct tinywl_server *server) {
-	/* The screen center may stray one screen width/height outside the stars' bounding box. */
-	if (!wl_list_empty(&server->stars)) {
-		double x0 = 1e18, y0 = 1e18, x1 = -1e18, y1 = -1e18, sx, sy;
-		struct star *st;
-		wl_list_for_each(st, &server->stars, link) {
-			x0 = fmin(x0, st->cx - STAR_W / 2.0); x1 = fmax(x1, st->cx + STAR_W / 2.0);
-			y0 = fmin(y0, st->cy - STAR_H / 2.0); y1 = fmax(y1, st->cy + STAR_H / 2.0);
-		}
-		screen_center(server, &sx, &sy);
-		double z = server->zoom;
-		server->cam_x = fmin(fmax(server->cam_x, (x0 - 2 * sx / z) * z - sx), (x1 + 2 * sx / z) * z - sx);
-		server->cam_y = fmin(fmax(server->cam_y, (y0 - 2 * sy / z) * z - sy), (y1 + 2 * sy / z) * z - sy);
+/* Each screen centre may stray one screen width/height outside the stars' bounding box. */
+static void clamp_camera(struct tinywl_server *server, struct tinywl_output *o) {
+	if (wl_list_empty(&server->stars)) {
+		return;
 	}
-	wlr_scene_node_set_position(&server->canvas->node,
-		lround(-server->cam_x), lround(-server->cam_y));
+	double x0 = 1e18, y0 = 1e18, x1 = -1e18, y1 = -1e18, sx, sy;
+	struct star *st;
+	wl_list_for_each(st, &server->stars, link) {
+		x0 = fmin(x0, st->cx - STAR_W / 2.0); x1 = fmax(x1, st->cx + STAR_W / 2.0);
+		y0 = fmin(y0, st->cy - STAR_H / 2.0); y1 = fmax(y1, st->cy + STAR_H / 2.0);
+	}
+	output_half(o, &sx, &sy);
+	double z = o->cam.zoom;
+	o->cam.x = fmin(fmax(o->cam.x, (x0 - 2 * sx / z) * z - sx), (x1 + 2 * sx / z) * z - sx);
+	o->cam.y = fmin(fmax(o->cam.y, (y0 - 2 * sy / z) * z - sy), (y1 + 2 * sy / z) * z - sy);
+}
+
+/* Re-place every window (and the star markers) through the camera of its output; call after a camera or zoom changes. */
+void relayout_all(struct tinywl_server *server) {
+	struct tinywl_output *o;
+	wl_list_for_each(o, &server->outputs, link) {
+		clamp_camera(server, o);
+	}
+	wlr_scene_node_set_position(&server->canvas->node, 0, 0);
 	struct tinywl_toplevel *tl;
 	wl_list_for_each(tl, &server->toplevels, link) {
 		layout_toplevel(tl);
@@ -363,16 +383,20 @@ void relayout_all(struct tinywl_server *server) {
 
 /* Multiply the zoom by `factor`, keeping the world point under the cursor
  * fixed on screen (so it zooms toward the pointer, like a map). */
-void zoom_at(struct tinywl_server *server, double factor) {
-	if (server->overview) {
+void zoom_at(struct tinywl_output *o, double factor) {
+	if (!o || o->overview) {
 		return; /* the overview has its own fixed fit; leave it with Super+O */
 	}
-	anim_cancel(server);
-	double z = fmin(ZOOM_MAX, fmax(ZOOM_MIN, server->zoom * factor));
-	factor = z / server->zoom;
-	server->cam_x = (server->cursor->x + server->cam_x) * factor - server->cursor->x;
-	server->cam_y = (server->cursor->y + server->cam_y) * factor - server->cursor->y;
-	server->zoom = z;
+	struct tinywl_server *server = o->server;
+	anim_cancel(o);
+	double z = fmin(ZOOM_MAX, fmax(ZOOM_MIN, o->cam.zoom * factor));
+	factor = z / o->cam.zoom;
+	struct wlr_box ob;
+	output_box(o, &ob);
+	double cx = server->cursor->x - ob.x, cy = server->cursor->y - ob.y; /* the cursor on this output */
+	o->cam.x = (cx + o->cam.x) * factor - cx;
+	o->cam.y = (cy + o->cam.y) * factor - cy;
+	o->cam.zoom = z;
 	relayout_all(server);
 }
 
@@ -604,7 +628,6 @@ int main(int argc, char *argv[]) {
 	server.dim_rect = wlr_scene_rect_create(server.corner_tree, 1, 1, (float[4]){0, 0, 0, 0.6f});
 	wlr_scene_node_set_enabled(&server.dim_rect->node, false);
 	wl_list_init(&server.layer_surfaces);
-	server.zoom = 1.0;
 	wl_list_init(&server.stars);
 	wl_list_init(&server.ghosts);
 	/* Start in star 0: its territory is centered so the default camera
@@ -627,7 +650,6 @@ int main(int argc, char *argv[]) {
 	 */
 	wl_list_init(&server.toplevels);
 	wl_list_init(&server.all_toplevels);
-	fly_to_star(&server, server.current_star); /* restored stars may not sit at the origin */
 	server.xdg_shell = wlr_xdg_shell_create(server.wl_display, 3);
 	/* XWayland, started when the first X11 program connects. The programs we launch inherit
 	 * DISPLAY from here, so setting it is all they need to find it. */

@@ -236,8 +236,8 @@ void seat_request_activate(struct wl_listener *listener, void *data) {
 	struct tinywl_toplevel *tl;
 	wl_list_for_each(tl, &server->toplevels, link) {
 		if (tl_surface(tl) == event->surface) {
-			if (tl->star && tl->star != server->current_star) {
-				fly_to_star(server, tl->star);
+			if (tl->star && tl->home && tl->star != tl->home->current_star) {
+				fly_to_star(tl->home, tl->star);
 			}
 			focus_toplevel(tl);
 			return;

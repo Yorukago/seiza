@@ -16,6 +16,20 @@ void layer_focus(struct tinywl_server *server, struct wlr_surface *surface) {
 	}
 }
 
+void set_chrome(struct tinywl_output *o, bool top, bool bottom) {
+	struct seiza_layer *sl;
+	wl_list_for_each(sl, &o->server->layer_surfaces, link) {
+		if (sl->surf->output != o->wlr_output) {
+			continue;
+		}
+		if (sl->surf->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_TOP) {
+			wlr_scene_node_set_enabled(&sl->scene->tree->node, top);
+		} else if (sl->surf->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM) {
+			wlr_scene_node_set_enabled(&sl->scene->tree->node, bottom);
+		}
+	}
+}
+
 /* Place every layer surface against its output, top layer first so that
  * exclusive zones stack the way clients expect.
  * shortcut: the usable area they leave over is ignored, windows float on the
@@ -34,10 +48,8 @@ void layers_arrange(struct tinywl_server *server) {
 				}
 			}
 		}
-		if (o->link.prev == &server->outputs) { /* only the primary monitor sets what windows keep clear of */
-			server->full = full;
-			server->usable = usable;
-		}
+		o->full = full;
+		o->usable = usable;
 	}
 }
 

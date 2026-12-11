@@ -37,6 +37,7 @@
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <linux/input-event-codes.h>
 #include <wlr/types/wlr_keyboard.h>
+#include "camera.h"
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_pointer.h>
@@ -105,6 +106,7 @@ struct xunmanaged {
 	bool attached;                  /* map/unmap are listened to on the X11 surface */
 	bool committing;                /* so is commit, while it is shown */
 	double ax, ay;                  /* the world place of the window it belongs to, taken when it was shown */
+	struct tinywl_output *home;     /* the output it is drawn on: that of the window it belongs to */
 	struct wl_listener associate, dissociate, destroy, map, unmap, set_geometry, request_configure, commit;
 };
 
@@ -117,27 +119,20 @@ struct tinywl_server {
 	struct wlr_scene_output_layout *scene_layout;
 
 	/* SEIZA: every window lives under `canvas`. Windows have a position in
-	 * WORLD coordinates (tl->wx, tl->wy). What is on screen is
-	 *     screen = world * zoom - cam
-	 * so cam is in screen pixels at the current zoom, and the canvas node's
-	 * offset is -cam. */
+	 * WORLD coordinates (tl->wx, tl->wy). Each output has its own camera (see camera.h) and each window a home
+	 * output; a window is drawn at
+	 *     layout = origin of its home output + world * zoom - cam
+	 * so the canvas node itself stays at (0, 0). */
 	struct wlr_scene_tree *canvas;
-	double cam_x, cam_y;
-	double zoom;
 
 	double pan_last_x, pan_last_y; /* cursor position at the last canvas-drag step */
+	struct tinywl_output *pan_output; /* the output a canvas drag moves: the one it began on */
 	struct wl_list stars;
 	struct wl_list ghosts;     /* closed windows still fading out */
-	struct star *current_star; /* the star new windows land in */
 	char cfg_dir[400];         /* ~/.config/seiza */
 	struct keymap_cfg keys;    /* built-in defaults + ~/.config/seiza/keys */
 	char constellation_name[32]; /* the active constellation (autosaved) */
-	bool overview;             /* zoomed-out constellation view */
 	struct star *hover_star;   /* star under the cursor in the overview */
-	struct {                   /* a camera glide: world-space centre and zoom, from -> to */
-		bool on;
-		double t0, dur, cx0, cy0, z0, cx1, cy1, z1;
-	} anim;
 	double press_x, press_y;   /* where a star was pressed in the overview */
 	bool drag_moved;           /* it moved far enough to be a drag, not a click */
 	struct star *drag_star;    /* star being moved with Shift+drag in the overview */
@@ -168,7 +163,6 @@ struct tinywl_server {
 	struct wlr_idle_inhibit_manager_v1 *idle_inhibit; /* a client holding an inhibitor (a video) keeps the screen awake */
 	struct wlr_scene_rect *dim_rect;
 	struct motion motion; /* pan duration and easing, from ~/.config/seiza/motion */
-	struct wlr_box full, usable; /* the output, and what the layer surfaces (the bar) leave of it; set by layers_arrange */
 	struct wlr_scene_tree *corner_tree; /* above everything: black corner masks make the screen rounded */
 	struct wlr_layer_shell_v1 *layer_shell;
 	struct wl_listener new_layer_surface;
@@ -221,6 +215,15 @@ struct tinywl_output {
 	struct wl_listener destroy;
 	struct wlr_scene_buffer *corner[4]; /* SEIZA: the screen's rounded corners, TL TR BL BR */
 	int corner_r; /* radius the corners were built with */
+	/* SEIZA: this monitor's own view of the sky */
+	struct camera cam;
+	struct { /* a camera glide: world-space centre and zoom, from -> to */
+		bool on;
+		double t0, dur, cx0, cy0, z0, cx1, cy1, z1;
+	} anim;
+	bool overview;             /* zoomed-out constellation view (only one output at a time: the star markers are single nodes) */
+	struct star *current_star; /* the star new windows land in */
+	struct wlr_box full, usable; /* the output, and what the layer surfaces (the bar) leave of it; set by layers_arrange */
 };
 
 struct tinywl_toplevel {
@@ -235,6 +238,7 @@ struct tinywl_toplevel {
 	struct wlr_scene_tree *scene_tree;
 	double wx, wy; /* SEIZA: window origin in world coordinates */
 	struct star *star; /* SEIZA: the workspace this window belongs to */
+	struct tinywl_output *home; /* SEIZA: the output it is drawn on (NULL while no output exists) */
 	/* SEIZA window frame: a rounded plate behind the window (only its rim shows) and a bloom while focused. */
 	struct wlr_scene_rect *border;
 	struct wlr_scene_shadow *glow;
@@ -282,14 +286,19 @@ struct tinywl_keyboard {
 	struct wl_listener key;
 	struct wl_listener destroy;
 };
+/* The zoom of the output a window is drawn on (1 while it has none). */
+static inline double tl_zoom(const struct tinywl_toplevel *tl) {
+	return tl->home ? tl->home->cam.zoom : 1.0;
+}
+
 #define STAR_W 1920
 #define STAR_H 1080
 
 #define STAR_DX 2400
 #define STAR_DY 1500
 
-void fly_to_star(struct tinywl_server *server, struct star *s);
-void enter_overview(struct tinywl_server *server);
+void fly_to_star(struct tinywl_output *o, struct star *s);
+void enter_overview(struct tinywl_output *o);
 struct star *star_create(struct tinywl_server *server);
 void persist_save(struct tinywl_server *server);
 void star_new_name(struct tinywl_server *server, char name[32]);
@@ -299,8 +308,8 @@ int grid_slot(struct tinywl_server *server, double *cx, double *cy);
 void relayout_all(struct tinywl_server *server);
 struct wlr_box tl_geometry(const struct tinywl_toplevel *tl);
 struct wlr_surface *tl_surface(const struct tinywl_toplevel *tl);
-void zoom_at(struct tinywl_server *server, double factor);
-void pan_camera(struct tinywl_server *server, double dx, double dy);
+void zoom_at(struct tinywl_output *o, double factor);
+void pan_camera(struct tinywl_output *o, double dx, double dy);
 void gestures_init(struct tinywl_server *server); /* gesture.c */
 void gestures_finish(void);
 int persist_write(struct tinywl_server *server, const char *name, bool make_last);
@@ -380,6 +389,7 @@ void layout_unmanaged(struct xunmanaged *u);
 void xdg_toplevel_map(struct wl_listener *listener, void *data);
 
 void layer_focus(struct tinywl_server *server, struct wlr_surface *surface);
+void set_chrome(struct tinywl_output *o, bool top, bool bottom); /* show or hide this output's bar (layer Top) and widgets (layer Bottom) */
 void layers_arrange(struct tinywl_server *server);
 void layer_commit(struct wl_listener *listener, void *data);
 void layer_map(struct wl_listener *listener, void *data);
@@ -415,7 +425,14 @@ void frames_all(struct tinywl_server *server);
 void update_border(struct tinywl_toplevel *tl);
 void frame_fit(struct wlr_scene_rect *border, struct wlr_scene_shadow *glow, const struct wlr_box *g,
 		double z, bool shown, bool focused, float a);
-void screen_center(struct tinywl_server *server, double *x, double *y);
+/* Outputs and their cameras (output.c). */
+struct tinywl_output *primary_output(struct tinywl_server *server); /* the first one; NULL when none */
+struct tinywl_output *output_at(struct tinywl_server *server, double lx, double ly); /* under a layout point; NULL outside all */
+struct tinywl_output *active_output(struct tinywl_server *server); /* under the cursor, else the primary */
+struct tinywl_output *overview_output(struct tinywl_server *server); /* the one in the constellation view, or NULL */
+void output_box(const struct tinywl_output *o, struct wlr_box *box); /* in the layout */
+void output_half(const struct tinywl_output *o, double *hx, double *hy); /* half its size: the screen centre */
+void cursor_world(struct tinywl_output *o, struct tinywl_server *server, double *wx, double *wy); /* the cursor in world coordinates */
 void persist_startup(struct tinywl_server *server);
 bool star_tiled(const struct star *s);
 #define STAR_HIT 24 /* screen px: how close a click must be to a star's dot */
@@ -496,7 +513,7 @@ void start_starfield(struct tinywl_server *server, struct tinywl_output *output)
 void server_new_output(struct wl_listener *listener, void *data);
 
 bool open_step(struct tinywl_server *server);
-void anim_step(struct tinywl_server *server);
+void anim_step(struct tinywl_output *o);
 bool ghost_step(struct tinywl_server *server);
 
 
@@ -530,11 +547,14 @@ void server_cursor_motion_absolute(
 void server_cursor_axis(struct wl_listener *listener, void *data);
 void server_cursor_frame(struct wl_listener *listener, void *data);
 
-void anim_cancel(struct tinywl_server *server);
+void anim_cancel(struct tinywl_output *o);
+void ghosts_forget(struct tinywl_output *o);
+void fly_outputs_home(struct tinywl_server *server); /* every output glides to a star: the first output to the first star, the next to the second, and so on */
+void output_look_at(struct tinywl_output *o, struct star *s); /* camera on a star at 1:1, no glide */
 bool pointer_locked(const struct tinywl_server *server);
 struct star *star_at(struct tinywl_server *server, double wx, double wy);
 bool main_mod_held(struct tinywl_server *server);
-void update_current_star(struct tinywl_server *server);
+void update_current_star(struct tinywl_output *o);
 void overview_pointer(struct tinywl_server *server);
 struct wlr_surface *tl_surface_at(const struct tinywl_toplevel *tl, double x, double y, double *sx, double *sy);
 struct star *star_dot_at(struct tinywl_server *server, double x, double y);

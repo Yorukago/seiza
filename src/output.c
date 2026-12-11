@@ -73,6 +73,56 @@ void place_corners(struct tinywl_output *output) {
 	output->corner_r = r;
 }
 
+struct tinywl_output *primary_output(struct tinywl_server *server) {
+	return wl_list_empty(&server->outputs) ? NULL : wl_container_of(server->outputs.next, (struct tinywl_output *)NULL, link);
+}
+
+void output_box(const struct tinywl_output *o, struct wlr_box *box) {
+	*box = (struct wlr_box){0};
+	wlr_output_layout_get_box(o->server->output_layout, o->wlr_output, box);
+}
+
+struct tinywl_output *output_at(struct tinywl_server *server, double lx, double ly) {
+	struct tinywl_output *o;
+	wl_list_for_each(o, &server->outputs, link) {
+		struct wlr_box b;
+		output_box(o, &b);
+		if (lx >= b.x && lx < b.x + b.width && ly >= b.y && ly < b.y + b.height) {
+			return o;
+		}
+	}
+	return NULL;
+}
+
+struct tinywl_output *active_output(struct tinywl_server *server) {
+	struct tinywl_output *o = output_at(server, server->cursor->x, server->cursor->y);
+	return o ? o : primary_output(server);
+}
+
+struct tinywl_output *overview_output(struct tinywl_server *server) {
+	struct tinywl_output *o;
+	wl_list_for_each(o, &server->outputs, link) {
+		if (o->overview) {
+			return o;
+		}
+	}
+	return NULL;
+}
+
+/* shortcut: 1920x1080 when the output has no size yet (a mode not committed), when headless outputs need none */
+void output_half(const struct tinywl_output *o, double *hx, double *hy) {
+	struct wlr_box b;
+	output_box(o, &b);
+	*hx = (b.width > 0 ? b.width : 1920) / 2.0;
+	*hy = (b.height > 0 ? b.height : 1080) / 2.0;
+}
+
+void cursor_world(struct tinywl_output *o, struct tinywl_server *server, double *wx, double *wy) {
+	struct wlr_box b;
+	output_box(o, &b);
+	cam_to_world(&o->cam, b.x, b.y, server->cursor->x, server->cursor->y, wx, wy);
+}
+
 void output_frame(struct wl_listener *listener, void *data) {
 	/* This function is called every time an output is ready to display a frame,
 	 * generally at the output's refresh rate (e.g. 60Hz). */
@@ -82,7 +132,7 @@ void output_frame(struct wl_listener *listener, void *data) {
 	struct wlr_scene_output *scene_output = wlr_scene_get_scene_output(
 		scene, output->wlr_output);
 
-	anim_step(output->server);
+	anim_step(output);
 	bool opening = open_step(output->server);
 	opening |= ghost_step(output->server);
 
@@ -91,14 +141,14 @@ void output_frame(struct wl_listener *listener, void *data) {
 	struct tinywl_toplevel *fs;
 	wl_list_for_each(fs, &output->server->toplevels, link) {
 		struct wlr_surface *fs_surf = tl_surface(fs);
-		covered |= fs->mode == 2 && fs->star == output->server->current_star && fs_surf && fs_surf->mapped;
+		covered |= fs->home == output && fs->mode == 2 && fs->star == output->current_star && fs_surf && fs_surf->mapped;
 	}
-	wlr_scene_node_set_enabled(&output->server->layers[2]->node, !output->server->overview && !covered);
+	set_chrome(output, !output->overview && !covered, !output->overview);
 
 	/* Render the scene if needed and commit the output */
 	struct wlr_scene_output_state_options night = {.color_transform = g_night_tr};
 	wlr_scene_output_commit(scene_output, &night);
-	if (output->server->anim.on || opening) {
+	if (output->anim.on || opening) {
 		wlr_output_schedule_frame(output->wlr_output); /* the glide is not done: another frame */
 	}
 
@@ -115,6 +165,29 @@ void output_request_state(struct wl_listener *listener, void *data) {
 	const struct wlr_output_event_request_state *event = data;
 	wlr_output_commit_state(output->wlr_output, event->state);
 	place_corners(output);
+}
+
+/* A new output looks at a star: the first at the first star, a later one at the star after the primary's (wrapping),
+ * so it opens on a fresh patch of sky. Windows left without an output (every monitor had gone) come to it. */
+static void output_init_camera(struct tinywl_server *server, struct tinywl_output *o) {
+	struct tinywl_output *primary = primary_output(server);
+	struct star *s = wl_list_empty(&server->stars) ? NULL : wl_container_of(server->stars.next, s, link);
+	if (s && primary != o && primary->current_star) {
+		struct wl_list *next = primary->current_star->link.next;
+		s = wl_container_of(next == &server->stars ? server->stars.next : next, s, link);
+	}
+	o->cam = (struct camera){0, 0, 1.0};
+	if (s) {
+		output_look_at(o, s);
+	}
+	struct tinywl_toplevel *tl;
+	wl_list_for_each(tl, &server->all_toplevels, all_link) {
+		tl->home = tl->home ? tl->home : o;
+	}
+	struct xunmanaged *um;
+	wl_list_for_each(um, &server->unmanaged, link) {
+		um->home = um->home ? um->home : o;
+	}
 }
 
 static bool g_lost_all_outputs; /* the last monitor went away, taking the satellites' layer surfaces with it */
@@ -136,6 +209,20 @@ void output_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&output->request_state.link);
 	wl_list_remove(&output->destroy.link);
 	wl_list_remove(&output->link);
+	ghosts_forget(output);
+	struct tinywl_output *to = primary_output(output->server); /* NULL when it was the last one */
+	struct tinywl_toplevel *tl;
+	wl_list_for_each(tl, &output->server->all_toplevels, all_link) {
+		tl->home = tl->home == output ? to : tl->home;
+	}
+	struct xunmanaged *um;
+	wl_list_for_each(um, &output->server->unmanaged, link) {
+		um->home = um->home == output ? to : um->home;
+	}
+	if (output->server->pan_output == output) {
+		output->server->pan_output = NULL;
+	}
+	relayout_all(output->server);
 	g_lost_all_outputs = wl_list_empty(&output->server->outputs);
 	free(output);
 }
@@ -223,6 +310,8 @@ void server_new_output(struct wl_listener *listener, void *data) {
 	struct wlr_scene_output *scene_output = wlr_scene_output_create(server->scene, wlr_output);
 	wlr_scene_output_layout_add_output(server->scene_layout, l_output, scene_output);
 	place_corners(output);
+	output_init_camera(server, output);
+	relayout_all(server);
 	if (g_env_ready) {
 		start_starfield(server, output);
 	}

@@ -41,10 +41,18 @@ void tile_star(struct tinywl_server *server, struct star *s) {
 	if (!n) {
 		return;
 	}
-	struct wlr_box r = server->usable;
+	/* the area of the output that looks at this star, else the primary one */
+	struct tinywl_output *o, *out = primary_output(server);
+	wl_list_for_each(o, &server->outputs, link) {
+		if (o->current_star == s) {
+			out = o;
+			break;
+		}
+	}
+	struct wlr_box r = out ? out->usable : (struct wlr_box){0}, full = out ? out->full : (struct wlr_box){0};
 	int gap = g_tile.gap;
-	double ax = s->cx - STAR_W / 2.0 + (r.width ? r.x - server->full.x : 0) + gap;
-	double ay = s->cy - STAR_H / 2.0 + (r.height ? r.y - server->full.y : 0) + gap;
+	double ax = s->cx - STAR_W / 2.0 + (r.width ? r.x - full.x : 0) + gap;
+	double ay = s->cy - STAR_H / 2.0 + (r.height ? r.y - full.y : 0) + gap;
 	int aw = (r.width ? r.width : STAR_W) - 2 * gap, ah = (r.height ? r.height : STAR_H) - 2 * gap;
 	int mw = n == 1 ? aw : (int)((aw - gap) * g_tile.master);
 	for (int i = 0; i < n; i++) {

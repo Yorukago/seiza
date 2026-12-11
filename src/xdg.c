@@ -137,8 +137,10 @@ void begin_interactive(struct tinywl_toplevel *toplevel,
 	server->cursor_mode = mode;
 
 	/* SEIZA: all grab math is in world coordinates. */
-	double cur_wx = (server->cursor->x + server->cam_x) / server->zoom;
-	double cur_wy = (server->cursor->y + server->cam_y) / server->zoom;
+	double cur_wx = 0, cur_wy = 0;
+	if (toplevel->home) {
+		cursor_world(toplevel->home, server, &cur_wx, &cur_wy);
+	}
 
 	if (mode == TINYWL_CURSOR_MOVE) {
 		server->grab_x = cur_wx - toplevel->wx;
@@ -225,7 +227,14 @@ void toplevel_init_common(struct tinywl_server *server, struct tinywl_toplevel *
 	/* SEIZA: a new window lands in the star you are currently in, cascaded from
 	 * that star's top-left so windows don't open stacked exactly on top of each
 	 * other. */
-	toplevel->star = server->current_star;
+	struct tinywl_output *home = NULL;
+	if (!wl_list_empty(&server->toplevels)) { /* the list starts with the focused window: a new one opens beside it */
+		struct tinywl_toplevel *front = wl_container_of(server->toplevels.next, front, link);
+		home = front->home;
+	}
+	toplevel->home = home ? home : active_output(server);
+	toplevel->star = toplevel->home && toplevel->home->current_star ? toplevel->home->current_star :
+		wl_container_of(server->stars.next, toplevel->star, link);
 	wl_list_insert(&server->all_toplevels, &toplevel->all_link);
 	int n = 0;
 	struct tinywl_toplevel *other;

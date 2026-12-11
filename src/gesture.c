@@ -22,7 +22,8 @@ static void forward_begin(struct tinywl_server *server, uint32_t t, uint32_t fin
 }
 
 static void star_step(struct tinywl_server *server, int dir) {
-	struct star *s = server->current_star;
+	struct tinywl_output *o = active_output(server);
+	struct star *s = o ? o->current_star : NULL;
 	if (!s || wl_list_length(&server->stars) < 2) {
 		return;
 	}
@@ -30,7 +31,7 @@ static void star_step(struct tinywl_server *server, int dir) {
 	if (to == &server->stars) { /* wrap around */
 		to = dir > 0 ? server->stars.next : server->stars.prev;
 	}
-	fly_to_star(server, wl_container_of(to, s, link));
+	fly_to_star(o, wl_container_of(to, s, link));
 }
 
 static void swipe_begin(struct wl_listener *l, void *data) {
@@ -49,7 +50,7 @@ static void swipe_update(struct wl_listener *l, void *data) {
 	struct tinywl_server *server = g.server;
 	struct wlr_pointer_swipe_update_event *e = data;
 	if (g.swipe == 3) {
-		pan_camera(server, -e->dx * GESTURE_PAN, -e->dy * GESTURE_PAN); /* the sky follows the fingers */
+		pan_camera(active_output(server), -e->dx * GESTURE_PAN, -e->dy * GESTURE_PAN); /* the sky follows the fingers */
 	} else if (g.swipe == 4) {
 		g.travel += e->dx;
 		if (!g.changed && fabs(g.travel) > STAR_SWIPE) {
@@ -87,7 +88,7 @@ static void pinch_update(struct wl_listener *l, void *data) {
 	struct wlr_pointer_pinch_update_event *e = data;
 	if (g.zoom) {
 		if (e->scale > 0 && g.last_scale > 0) {
-			zoom_at(server, e->scale / g.last_scale);
+			zoom_at(active_output(server), e->scale / g.last_scale);
 		}
 		g.last_scale = e->scale;
 	} else if (!server->locked) {
