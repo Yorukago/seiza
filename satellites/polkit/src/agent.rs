@@ -6,7 +6,7 @@
 use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Write},
-    os::unix::fs::MetadataExt,
+    os::unix::{fs::MetadataExt, net::UnixStream},
     process::{Command, Stdio},
     sync::Mutex,
 };
@@ -75,13 +75,35 @@ enum Outcome {
     Cancelled,
 }
 
+/// Where polkit 126 and later run the helper (socket-activated, no setuid binary).
+const HELPER_SOCKET: &str = "/run/polkit/agent-helper.socket";
+
+/// Both ends of a conversation with the helper, and the child to reap when the setuid helper was spawned.
+struct Helper {
+    input: Box<dyn Write>,
+    output: Box<dyn std::io::Read>,
+    child: Option<std::process::Child>,
+}
+
+fn start_helper(cookie: &str, user: &str) -> Result<Helper, String> {
+    if std::path::Path::new(HELPER_SOCKET).exists() {
+        let sock = UnixStream::connect(HELPER_SOCKET).map_err(|e| format!("cannot reach {HELPER_SOCKET}: {e}"))?;
+        let mut input = sock.try_clone().map_err(|e| e.to_string())?;
+        writeln!(input, "{user}\n{cookie}").map_err(|e| e.to_string())?; // the socket helper reads the user first
+        return Ok(Helper { input: Box::new(input), output: Box::new(sock), child: None });
+    }
+    let mut child = Command::new(HELPER).arg(user).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().map_err(|e| format!("cannot run {HELPER}: {e}"))?;
+    let mut input = child.stdin.take().ok_or("no helper input")?;
+    writeln!(input, "{cookie}").map_err(|e| e.to_string())?;
+    let output = child.stdout.take().ok_or("no helper output")?;
+    Ok(Helper { input: Box::new(input), output: Box::new(output), child: Some(child) })
+}
+
 /// One go at it with polkit's helper: it asks for the password through PAM, we ask the person.
 fn attempt(cookie: &str, message: &str, user: &str, wrong: bool) -> Result<Outcome, String> {
-    let mut helper = Command::new(HELPER).arg(user).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().map_err(|e| format!("cannot run {HELPER}: {e}"))?;
-    let mut input = helper.stdin.take().ok_or("no helper input")?;
-    writeln!(input, "{cookie}").map_err(|e| e.to_string())?;
+    let Helper { mut input, output, mut child } = start_helper(cookie, user)?;
     let mut outcome = Outcome::Wrong;
-    for line in BufReader::new(helper.stdout.take().ok_or("no helper output")?).lines().map_while(Result::ok) {
+    for line in BufReader::new(output).lines().map_while(Result::ok) {
         if line.starts_with("PAM_PROMPT_ECHO_OFF") || line.starts_with("PAM_PROMPT_ECHO_ON") {
             let Some(pw) = ask(cookie, message, user, wrong) else {
                 outcome = Outcome::Cancelled;
@@ -96,10 +118,12 @@ fn attempt(cookie: &str, message: &str, user: &str, wrong: bool) -> Result<Outco
         }
     }
     drop(input);
-    if matches!(outcome, Outcome::Cancelled) {
-        let _ = helper.kill();
+    if let Some(c) = child.as_mut() {
+        if matches!(outcome, Outcome::Cancelled) {
+            let _ = c.kill();
+        }
+        let _ = c.wait();
     }
-    let _ = helper.wait();
     Ok(outcome)
 }
 
