@@ -394,14 +394,24 @@ static void op_zoom_reset(void *ud) {
 	relayout_all(server);
 }
 
+/* The window switcher and Alt-Tab only know the windows of the output the pointer is on. */
+static bool on_active_output(struct tinywl_server *server, const struct tinywl_toplevel *tl) {
+	return tl->home == active_output(server);
+}
+
 static void op_cycle_window(void *ud) {
 	struct tinywl_server *server = ud;
-	if (wl_list_length(&server->toplevels) < 2) {
-		return;
+	struct tinywl_toplevel *tl, *oldest = NULL; /* the list is most recently used first */
+	int n = 0;
+	wl_list_for_each(tl, &server->toplevels, link) {
+		if (on_active_output(server, tl)) {
+			n++;
+			oldest = tl;
+		}
 	}
-	struct tinywl_toplevel *next_toplevel =
-		wl_container_of(server->toplevels.prev, next_toplevel, link);
-	focus_toplevel(next_toplevel);
+	if (n >= 2) {
+		focus_toplevel(oldest);
+	}
 }
 
 /* Reap every launched program that has exited (no zombies). */
@@ -591,6 +601,9 @@ static void op_switcher(void *ud) {
 	}
 	struct tinywl_toplevel *tl;
 	wl_list_for_each(tl, &server->toplevels, link) {
+		if (!on_active_output(server, tl)) {
+			continue;
+		}
 		const char *app = tl->xsurface ? tl->xsurface->class : tl->xdg_toplevel ? tl->xdg_toplevel->app_id : NULL;
 		const char *title = tl->xsurface ? tl->xsurface->title : tl->xdg_toplevel ? tl->xdg_toplevel->title : NULL;
 		char line[512];
@@ -610,7 +623,7 @@ static int op_focus_window(void *ud, int n) {
 	struct tinywl_server *server = ud;
 	struct tinywl_toplevel *tl;
 	wl_list_for_each(tl, &server->toplevels, link) {
-		if (--n == 0) {
+		if (on_active_output(server, tl) && --n == 0) {
 			if (tl->star && tl->home && tl->star != tl->home->current_star) {
 				fly_to_star(tl->home, tl->star);
 			}
@@ -673,10 +686,25 @@ static int op_night(void *ud, const char *mode) {
 	return 0;
 }
 
+static int op_focus_output(void *ud, const char *name) {
+	struct tinywl_server *server = ud;
+	struct tinywl_output *o;
+	wl_list_for_each(o, &server->outputs, link) {
+		if (strcmp(o->wlr_output->name, name) == 0) {
+			struct wlr_box b;
+			output_box(o, &b);
+			wlr_cursor_warp(server->cursor, NULL, b.x + b.width / 2.0, b.y + b.height / 2.0);
+			process_cursor_motion(server, (uint32_t)now_ms());
+			return 0;
+		}
+	}
+	return -1;
+}
+
 const struct cmd_ops seiza_ops = {
 	op_overview, op_new_star, op_delete_star, op_save, op_load, op_new_constellation, op_relaunch,
 	op_reload_config, op_quit, op_pan, op_zoom_reset, op_cycle_window, op_spawn,
 	op_move_window, op_resize_window, op_close_window, op_goto_star, op_help, op_focus_dir,
 	op_toggle_maximize, op_set_figure, op_rename_star, op_add_star_at, op_move_star, op_debug_windows, op_debug_pointer, op_toggle_link,
-	op_switcher, op_focus_window, op_toggle_tile, op_night, op_keymap, op_keymap_next,
+	op_switcher, op_focus_window, op_toggle_tile, op_night, op_keymap, op_keymap_next, op_focus_output,
 };

@@ -46,6 +46,7 @@ switches it on and off.
 | `zoom-reset` | zoom back to 1:1 |
 | `focus DX DY` | focus the nearest window in that direction, e.g. `focus -1 0` |
 | `focus-window N` | focus window N of the last `switch` list (flies to its star) |
+| `focus-output NAME` | put the pointer in the middle of that output (`DP-1`, `eDP-1`...): `pan`, `zoom-reset`, `overview`, `goto`, `switch` and `cycle-window` act on the output the pointer is on |
 | `cycle-window` | focus the next window |
 | `switch` | open the Super+Tab window list |
 | `move-window DX DY` / `resize-window DX DY` | nudge the focused window, in pixels |
