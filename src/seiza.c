@@ -821,6 +821,8 @@ int main(int argc, char *argv[]) {
 	wl_list_init(&server.pointers);
 	server.new_virtual_keyboard.notify = server_new_virtual_keyboard;
 	wl_signal_add(&wlr_virtual_keyboard_manager_v1_create(server.wl_display)->events.new_virtual_keyboard, &server.new_virtual_keyboard);
+	server.new_virtual_pointer.notify = server_new_virtual_pointer;
+	wl_signal_add(&wlr_virtual_pointer_manager_v1_create(server.wl_display)->events.new_virtual_pointer, &server.new_virtual_pointer);
 	server.new_input.notify = server_new_input;
 	wl_signal_add(&server.backend->events.new_input, &server.new_input);
 	server.seat = wlr_seat_create(server.wl_display, "seat0");
@@ -919,6 +921,7 @@ int main(int argc, char *argv[]) {
 
 	wl_list_remove(&server.new_input.link);
 	wl_list_remove(&server.new_virtual_keyboard.link);
+	wl_list_remove(&server.new_virtual_pointer.link);
 	wl_list_remove(&server.request_cursor.link);
 	wl_list_remove(&server.request_shape.link);
 	wl_list_remove(&server.request_activate.link);
