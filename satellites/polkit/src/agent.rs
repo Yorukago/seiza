@@ -15,7 +15,7 @@ use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
 const PATH: &str = "/org/seiza/PolicyKit1/AuthenticationAgent";
 const HELPER: &str = "/usr/lib/polkit-1/polkit-agent-helper-1";
-const TRIES: usize = 3;
+pub const TRIES: usize = 3;
 
 /// The prompt window each request in flight has open, by cookie, so polkitd can cancel it.
 static OPEN: Mutex<Vec<(String, u32)>> = Mutex::new(Vec::new());
@@ -58,21 +58,16 @@ fn pick_user(identities: &[(String, HashMap<String, OwnedValue>)]) -> Option<Str
     })
 }
 
-/// Ask for the password (a prompt window, in a child process). None if it was cancelled.
-fn ask(cookie: &str, message: &str, user: &str, wrong: bool) -> Option<String> {
-    let exe = std::env::current_exe().ok()?;
-    let child = Command::new(exe).args(["prompt", message, user, if wrong { "wrong" } else { "" }]).stdout(Stdio::piped()).spawn().ok()?;
+/// Show the prompt window (a child process, which also checks the password) until it is right. Err if it
+/// was cancelled or the tries ran out.
+fn authenticate(cookie: &str, message: &str, user: &str) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut child = Command::new(exe).args(["prompt", message, user]).stdin(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    writeln!(child.stdin.take().ok_or("no prompt input")?, "{cookie}").map_err(|e| e.to_string())?;
     OPEN.lock().unwrap().push((cookie.to_string(), child.id()));
-    let out = child.wait_with_output();
+    let status = child.wait();
     OPEN.lock().unwrap().retain(|(c, _)| c != cookie);
-    let out = out.ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim_end_matches('\n').to_string())
-}
-
-enum Outcome {
-    Granted,
-    Wrong,
-    Cancelled,
+    if status.is_ok_and(|s| s.success()) { Ok(()) } else { Err("not authenticated".into()) }
 }
 
 /// Where polkit 126 and later run the helper (socket-activated, no setuid binary).
@@ -99,19 +94,16 @@ fn start_helper(cookie: &str, user: &str) -> Result<Helper, String> {
     Ok(Helper { input: Box::new(input), output: Box::new(output), child: Some(child) })
 }
 
-/// One go at it with polkit's helper: it asks for the password through PAM, we ask the person.
-fn attempt(cookie: &str, message: &str, user: &str, wrong: bool) -> Result<Outcome, String> {
+/// One go at it with polkit's helper: it asks for the password through PAM, we answer with `password`.
+/// shortcut: every PAM prompt gets the same password; upgrade if a PAM stack ever asks for something else.
+pub fn check(cookie: &str, user: &str, password: &str) -> Result<bool, String> {
     let Helper { mut input, output, mut child } = start_helper(cookie, user)?;
-    let mut outcome = Outcome::Wrong;
+    let mut granted = false;
     for line in BufReader::new(output).lines().map_while(Result::ok) {
         if line.starts_with("PAM_PROMPT_ECHO_OFF") || line.starts_with("PAM_PROMPT_ECHO_ON") {
-            let Some(pw) = ask(cookie, message, user, wrong) else {
-                outcome = Outcome::Cancelled;
-                break;
-            };
-            writeln!(input, "{pw}").map_err(|e| e.to_string())?;
+            writeln!(input, "{password}").map_err(|e| e.to_string())?;
         } else if line.starts_with("SUCCESS") {
-            outcome = Outcome::Granted;
+            granted = true;
             break;
         } else if line.starts_with("FAILURE") {
             break;
@@ -119,23 +111,9 @@ fn attempt(cookie: &str, message: &str, user: &str, wrong: bool) -> Result<Outco
     }
     drop(input);
     if let Some(c) = child.as_mut() {
-        if matches!(outcome, Outcome::Cancelled) {
-            let _ = c.kill();
-        }
         let _ = c.wait();
     }
-    Ok(outcome)
-}
-
-fn authenticate(cookie: &str, message: &str, user: &str) -> Result<(), String> {
-    for go in 0..TRIES {
-        match attempt(cookie, message, user, go > 0)? {
-            Outcome::Granted => return Ok(()),
-            Outcome::Cancelled => return Err("cancelled".into()),
-            Outcome::Wrong => {}
-        }
-    }
-    Err("too many wrong passwords".into())
+    Ok(granted)
 }
 
 /// The id of the login session this process runs in, which is what we register for.

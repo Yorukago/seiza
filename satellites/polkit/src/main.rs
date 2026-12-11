@@ -2,7 +2,7 @@
 //! rights (pkexec, disk mounting, settings tools) and starts with the session.
 //!
 //! `seiza-polkit`                                   run the agent
-//! `seiza-polkit prompt <message> <user> [wrong]`   the password window; prints the password (exit 0) or exits 1
+//! `seiza-polkit prompt <message> <user>`           the password window (the cookie comes on stdin); exit 0 once the password was right, else 1
 //! `seiza-polkit --dump out.ppm [message [typed [wrong]]]`   draws the window to a file
 mod agent;
 mod prompt;
@@ -13,9 +13,10 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("prompt") => {
             let (message, user) = (args.get(1).map_or("", String::as_str), args.get(2).map_or("", String::as_str));
-            match prompt::run(message, user, args.get(3).is_some_and(|w| w == "wrong")) {
-                Some(password) => println!("{password}"),
-                None => std::process::exit(1),
+            let mut cookie = String::new();
+            let _ = std::io::stdin().read_line(&mut cookie); // on stdin, not argv, so ps does not show it
+            if !prompt::run(message, user, cookie.trim_end()) {
+                std::process::exit(1);
             }
         }
         Some("--dump") => {

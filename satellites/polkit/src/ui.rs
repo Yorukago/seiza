@@ -20,6 +20,7 @@ pub struct Ui {
     pub user: String,
     pub typed: usize,
     pub wrong: bool, // the last password did not work
+    pub checking: bool, // a password was sent and polkit has not answered yet
     back: Option<(usize, usize, usize, Canvas)>, // the plate, and the size it was drawn for
 }
 
@@ -35,7 +36,7 @@ pub struct Layout {
 impl Ui {
     pub fn new(message: &str, user: &str, wrong: bool) -> Ui {
         let font = shared_font();
-        Ui { t22: Text::new(font.clone(), 22.0), t15: Text::new(font.clone(), 15.0), t13: Text::new(font, 13.0), message: message.into(), user: user.into(), typed: 0, wrong, back: None }
+        Ui { t22: Text::new(font.clone(), 22.0), t15: Text::new(font.clone(), 15.0), t13: Text::new(font, 13.0), message: message.into(), user: user.into(), typed: 0, wrong, checking: false, back: None }
     }
 
     pub fn layout(&mut self, w: usize, h: usize) -> Layout {
@@ -67,7 +68,7 @@ impl Ui {
             self.t15.draw(&mut cv, ox + PAD, oy + 90.0 + 21.0 * i as f32, l, rgba(p.text, 0.75));
         }
         let (fx, fy, fw, fh) = lay.field;
-        cv.round_rect(fx, fy, fw, fh, fh / 2.0, rgba(if self.wrong { p.star } else { p.text }, if self.wrong { 0.7 } else { 0.14 }));
+        cv.round_rect(fx, fy, fw, fh, fh / 2.0, rgba(if self.wrong && !self.checking { p.star } else { p.text }, if self.wrong && !self.checking { 0.7 } else { 0.14 }));
         cv.round_rect(fx + 1.0, fy + 1.0, fw - 2.0, fh - 2.0, fh / 2.0 - 1.0, rgba(p.sky, 1.0));
         if self.typed == 0 {
             self.t15.draw(&mut cv, fx + 20.0, fy + fh / 2.0 + 5.0, &format!("password for {}", self.user), rgba(p.text, 0.35));
@@ -75,8 +76,9 @@ impl Ui {
         for i in 0..self.typed.min(MAX_STARS) { // each typed letter is a star
             cv.sparkle(fx + 26.0 + 17.0 * i as f32, fy + fh / 2.0, 5.0, rgba(p.star, 0.95));
         }
-        let note = if self.wrong { "wrong password, try again" } else { "enter to allow" };
-        self.t13.draw(&mut cv, ox + PAD, lay.cancel.1 + 20.0, note, rgba(if self.wrong { p.star } else { p.text }, if self.wrong { 0.9 } else { 0.4 }));
+        let note = if self.checking { "checking..." } else if self.wrong { "wrong password, try again" } else { "enter to allow" };
+        let lit = self.wrong && !self.checking;
+        self.t13.draw(&mut cv, ox + PAD, lay.cancel.1 + 20.0, note, rgba(if lit { p.star } else { p.text }, if lit { 0.9 } else if self.checking { 0.7 } else { 0.4 }));
         kit::pill_button(&mut cv, &mut self.t13, lay.cancel, "cancel", hover == 1);
         kit::pill_button(&mut cv, &mut self.t13, lay.allow, "allow", hover == 2);
         kit::appear(&cv, e, (oy as usize).saturating_sub(24)..(oy + ch) as usize + 24)

@@ -1,5 +1,6 @@
-//! The prompt window: a small card in the middle of the screen asking for a password. The password is
-//! the only thing printed to stdout; the exit status says whether it was given (0) or cancelled (1).
+//! The prompt window: a small card in the middle of the screen asking for a password. It stays up while the
+//! password is checked (polkit's helper takes a couple of seconds over a wrong one), asks again after a wrong
+//! one, and exits 0 once the password was right, 1 if cancelled or out of tries.
 
 use seiza_common::{draw::Canvas, kit::Anim};
 use smithay_client_toolkit::{
@@ -25,7 +26,7 @@ use smithay_client_toolkit::{
     shm::{slot::SlotPool, Shm, ShmHandler},
 };
 
-use crate::ui::Ui;
+use crate::{agent, ui::Ui};
 
 const BTN_LEFT: u32 = 0x110;
 
@@ -49,7 +50,8 @@ struct Prompt {
     shown: f32,
     // shortcut: the password lives in a plain String until it is printed; it is cleared on the way out but not locked in memory.
     password: String,
-    answer: Option<String>, // set when it was submitted, printed once the card has slid away
+    pending: Option<String>, // submitted, waiting for polkit's verdict
+    granted: bool,
     ui: Ui,
 }
 
@@ -62,8 +64,9 @@ impl Prompt {
 
     fn submit(&mut self) {
         if !self.password.is_empty() {
-            self.answer = Some(std::mem::take(&mut self.password));
-            self.anim.close();
+            self.pending = Some(std::mem::take(&mut self.password));
+            self.ui.checking = true;
+            self.dirty = true;
         }
     }
 
@@ -73,12 +76,15 @@ impl Prompt {
     }
 
     fn key(&mut self, event: &KeyEvent) {
-        if self.anim.is_closing() {
+        if self.anim.is_closing() || self.ui.checking {
             return;
         }
         match event.keysym {
             Keysym::Escape => self.cancel(),
-            Keysym::Return | Keysym::KP_Enter => self.submit(),
+            Keysym::Return | Keysym::KP_Enter => {
+                self.submit();
+                return; // the stars stay on the card while it checks
+            }
             Keysym::BackSpace => {
                 self.password.pop();
             }
@@ -220,7 +226,7 @@ impl PointerHandler for Prompt {
                     self.hover = 0;
                     self.dirty = true;
                 }
-                PointerEventKind::Press { button: BTN_LEFT, .. } if !self.anim.is_closing() => match over {
+                PointerEventKind::Press { button: BTN_LEFT, .. } if !self.anim.is_closing() && !self.ui.checking => match over {
                     1 => self.cancel(),
                     2 => self.submit(),
                     _ => {}
@@ -249,8 +255,8 @@ impl ProvidesRegistryState for Prompt {
 
 smithay_client_toolkit::delegate_dispatch2!(Prompt);
 
-/// Show the prompt and wait. Some(password) if it was given, None if cancelled.
-pub fn run(message: &str, user: &str, wrong: bool) -> Option<String> {
+/// Show the prompt until the password is right (true), or it was cancelled or the tries ran out (false).
+pub fn run(message: &str, user: &str, cookie: &str) -> bool {
     let conn = Connection::connect_to_env().expect("no Wayland compositor to connect to");
     let (globals, mut event_queue) = registry_queue_init(&conn).unwrap();
     let qh = event_queue.handle();
@@ -284,13 +290,38 @@ pub fn run(message: &str, user: &str, wrong: bool) -> Option<String> {
         anim: Default::default(),
         shown: -1.0,
         password: String::new(),
-        answer: None,
-        ui: Ui::new(message, user, wrong),
+        pending: None,
+        granted: false,
+        ui: Ui::new(message, user, false),
     };
+    let mut tries = 0;
     while !app.exit {
+        if let Some(password) = app.pending.take() {
+            // the "checking" frame must be on screen before the helper makes us wait
+            while (app.frame_pending || app.dirty) && !app.exit {
+                if event_queue.blocking_dispatch(&mut app).is_err() {
+                    return false;
+                }
+            }
+            let right = agent::check(cookie, user, &password).unwrap_or_else(|e| {
+                eprintln!("seiza-polkit: {e}");
+                false
+            });
+            tries += 1;
+            app.ui.checking = false;
+            if right || tries >= agent::TRIES {
+                app.granted = right;
+                app.anim.close();
+            } else {
+                app.ui.wrong = true;
+                app.ui.typed = 0;
+            }
+            app.dirty = true;
+            app.draw(&qh);
+        }
         if event_queue.blocking_dispatch(&mut app).is_err() {
-            return None; // the compositor went away
+            return false; // the compositor went away
         }
     }
-    app.answer.take()
+    app.granted
 }
