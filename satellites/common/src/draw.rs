@@ -85,7 +85,13 @@ fn emoji_sprite(ch: char, px: f32) -> Option<Sprite> {
     if img.format != ttf_parser::RasterImageFormat::PNG {
         return None;
     }
-    let mut dec = png::Decoder::new(std::io::Cursor::new(img.data));
+    let pic = png_fit(img.data, f32::MAX, px * 1.1)?; // a little taller than the text, as emoji usually are
+    Some(Sprite { w: pic.w, h: pic.h, px: pic.px })
+}
+
+/// The PNG in `data`, scaled to fit inside `max_w` x `max_h` with its shape kept, premultiplied ARGB.
+pub fn png_fit(data: &[u8], max_w: f32, max_h: f32) -> Option<Canvas> {
+    let mut dec = png::Decoder::new(std::io::Cursor::new(data));
     dec.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = dec.read_info().ok()?;
     let mut buf = vec![0; reader.output_buffer_size()?];
@@ -96,7 +102,7 @@ fn emoji_sprite(ch: char, px: f32) -> Option<Sprite> {
         _ => return None,
     };
     let (sw, sh) = (info.width as usize, info.height as usize);
-    let scale = px * 1.1 / sh as f32; // a little taller than the text, as emoji usually are
+    let scale = (max_w / sw as f32).min(max_h / sh as f32);
     let (w, h) = (((sw as f32 * scale).round() as usize).max(1), ((sh as f32 * scale).round() as usize).max(1));
     let mut out = vec![0u32; w * h];
     for y in 0..h {
@@ -117,7 +123,7 @@ fn emoji_sprite(ch: char, px: f32) -> Option<Sprite> {
             out[y * w + x] = (sum[0] / n) << 24 | (sum[1] / n) << 16 | (sum[2] / n) << 8 | (sum[3] / n);
         }
     }
-    Some(Sprite { w, h, px: out })
+    Some(Canvas { w, h, px: out })
 }
 
 pub type Rgba = [f32; 4];
