@@ -78,7 +78,7 @@ More keybinds on seiza-help!!
 
 ## Status
 
-it works, its daily drivable, some things like screensharing on vesktop/discord might not work (as of 26th nov 2026)
+it works, its daily drivable
 
 it has its own polkit agent now, but its still missing a better screenshare picker...
 
