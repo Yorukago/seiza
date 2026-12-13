@@ -26,6 +26,7 @@ void lock_unlock(struct wl_listener *listener, void *data) {
 	if (!wl_list_empty(&server->toplevels)) {
 		focus_toplevel(wl_container_of(server->toplevels.next, (struct tinywl_toplevel *)NULL, link));
 	}
+	arrange_outputs(server); /* monitors that came or went while locked */
 	wlr_log(WLR_INFO, "seiza: unlocked");
 }
 

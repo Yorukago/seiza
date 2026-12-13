@@ -678,7 +678,13 @@ fn main() {
     let layer_shell = LayerShell::bind(&globals, &qh).expect("compositor has no layer-shell");
     let shm = Shm::bind(&globals, &qh).expect("wl_shm missing");
 
-    let layer = layer_shell.create_layer_surface(&qh, compositor.create_surface(&qh), Layer::Top, Some("seiza-bar"), None);
+    // `--on NAME`: the copy for another monitor, which the compositor starts; its namespace says which.
+    let on = std::env::args().skip_while(|a| a != "--on").nth(1);
+    if on.is_some() && !seiza_common::config::flag("bar", "screens", true) {
+        return;
+    }
+    let namespace = on.as_ref().map_or("seiza-bar".to_string(), |n| format!("seiza-bar@{n}"));
+    let layer = layer_shell.create_layer_surface(&qh, compositor.create_surface(&qh), Layer::Top, Some(namespace), None);
     layer.set_anchor(Anchor::TOP | Anchor::LEFT | Anchor::RIGHT);
     layer.set_margin(8, 12, 0, 12); // islands floating off the edges, not an edge-to-edge strip
     let autohide = seiza_common::config::flag("bar", "autohide", false);
@@ -755,11 +761,14 @@ fn main() {
     let handle = event_loop.handle();
     WaylandSource::new(conn, event_queue).insert(handle.clone()).unwrap();
 
+    let primary = on.is_none();
     let (tx, rx) = channel::channel();
     thread::spawn(move || seiza_common::subscribe(|st| tx.send(st).is_ok()));
     handle
-        .insert_source(rx, |ev, _, app: &mut Bar| {
-            if let channel::Event::Msg(st) = ev {
+        .insert_source(rx, move |ev, _, app: &mut Bar| {
+            if let channel::Event::Msg(mut st) = ev {
+                let view = st.view_of(on.as_deref()); // each monitor has its own current star and overview
+                (st.current, st.overview, st.zoom, st.cam, st.screen) = (view.current, view.overview, view.zoom, view.cam, view.screen);
                 app.state = Some(st);
                 app.dirty = true;
             }
@@ -773,7 +782,9 @@ fn main() {
         .unwrap();
 
     let (wake, wake_rx) = channel::channel();
-    app.tray = tray::Tray::start(wake);
+    if primary { // there is one tray watcher per session
+        app.tray = tray::Tray::start(wake);
+    }
     handle.insert_source(wake_rx, |_, _, app: &mut Bar| app.dirty = true).unwrap();
 
     let signal = event_loop.get_signal();

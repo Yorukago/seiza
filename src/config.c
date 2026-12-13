@@ -116,8 +116,10 @@ int idle_tick(void *data) {
 	int64_t idle = (now_ms() - g_last_input_ms) / 1000;
 	if (server->idle_dim > 0 && idle >= server->idle_dim && !g_dimmed) {
 		g_dimmed = true;
-		wlr_scene_rect_set_size(server->dim_rect, server->full.width, server->full.height);
-		wlr_scene_node_set_position(&server->dim_rect->node, server->full.x, server->full.y);
+		struct tinywl_output *po = primary_output(server); /* shortcut: only the primary dims, when every output should */
+		struct wlr_box full = po ? po->full : (struct wlr_box){0};
+		wlr_scene_rect_set_size(server->dim_rect, full.width, full.height);
+		wlr_scene_node_set_position(&server->dim_rect->node, full.x, full.y);
 		wlr_scene_node_set_enabled(&server->dim_rect->node, true);
 	}
 	if (server->idle_lock > 0 && idle >= server->idle_lock && !g_locked_by_idle) {
@@ -339,6 +341,7 @@ int op_reload_config(void *ud) {
 	struct tinywl_server *server = ud;
 	keyboard_cfg_load(server);
 	input_cfg_load(server);
+	screen_cfg_load(server);
 	keys_load(server);
 	rules_load(server);
 	tile_load(server);

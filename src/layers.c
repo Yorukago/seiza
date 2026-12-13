@@ -16,6 +16,40 @@ void layer_focus(struct tinywl_server *server, struct wlr_surface *surface) {
 	}
 }
 
+/* The volume pill and the notifications are made once, at startup, but belong on the monitor being used. */
+bool is_popup(const struct wlr_layer_surface_v1 *ls) {
+	return ls->namespace && (!strcmp(ls->namespace, "seiza-osd") || !strcmp(ls->namespace, "seiza-notify"));
+}
+
+void popups_follow(struct tinywl_server *server) {
+	struct tinywl_output *o = active_output(server);
+	struct seiza_layer *sl;
+	bool moved = false;
+	wl_list_for_each(sl, &server->layer_surfaces, link) {
+		if (o && is_popup(sl->surf) && sl->surf->output != o->wlr_output) {
+			sl->surf->output = o->wlr_output;
+			moved = true;
+		}
+	}
+	if (moved) {
+		layers_arrange(server);
+	}
+}
+
+void set_chrome(struct tinywl_output *o, bool top, bool bottom) {
+	struct seiza_layer *sl;
+	wl_list_for_each(sl, &o->server->layer_surfaces, link) {
+		if (sl->surf->output != o->wlr_output) {
+			continue;
+		}
+		if (sl->surf->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_TOP) {
+			wlr_scene_node_set_enabled(&sl->scene->tree->node, top);
+		} else if (sl->surf->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM) {
+			wlr_scene_node_set_enabled(&sl->scene->tree->node, bottom);
+		}
+	}
+}
+
 /* Place every layer surface against its output, top layer first so that
  * exclusive zones stack the way clients expect.
  * shortcut: the usable area they leave over is ignored, windows float on the
@@ -34,10 +68,8 @@ void layers_arrange(struct tinywl_server *server) {
 				}
 			}
 		}
-		if (o->link.prev == &server->outputs) { /* only the primary monitor sets what windows keep clear of */
-			server->full = full;
-			server->usable = usable;
-		}
+		o->full = full;
+		o->usable = usable;
 	}
 }
 
@@ -114,4 +146,9 @@ void server_new_layer_surface(struct wl_listener *listener, void *data) {
 	wl_signal_add(&ls->surface->events.unmap, &sl->unmap);
 	sl->destroy.notify = layer_destroy;
 	wl_signal_add(&ls->events.destroy, &sl->destroy);
+	/* The primary's starfield or bar starting (autostart, or a restart that killed them all by name) brings the
+	 * other monitors their own. */
+	if (ls->namespace && (!strcmp(ls->namespace, "seiza-starfield") || !strcmp(ls->namespace, "seiza-bar"))) {
+		spawn_companions(server, ls->namespace);
+	}
 }

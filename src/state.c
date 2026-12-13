@@ -49,7 +49,11 @@ void persist_apply(struct tinywl_server *server, const struct constellation *c) 
 		s->tiled = c->stars[i].tiled;
 		memcpy(s->apps, c->stars[i].apps, sizeof(s->apps));
 	}
-	server->current_star = wl_container_of(server->stars.next, server->current_star, link);
+	struct star *first = wl_container_of(server->stars.next, first, link);
+	struct tinywl_output *o;
+	wl_list_for_each(o, &server->outputs, link) {
+		o->current_star = first;
+	}
 	/* An older file named a figure and the point each star held: turn that into threads. */
 	struct figure f;
 	if (c->nlinks == 0 && c->figure[0] && figure_find(server->cfg_dir, c->figure, &f) == 0) {
@@ -107,14 +111,31 @@ static size_t json_str(char *buf, size_t n, size_t at, const char *s) {
 void publish_state(struct tinywl_server *server) {
 	static char buf[16384];
 	double sw, sh;
-	screen_center(server, &sw, &sh);
+	struct tinywl_output *po = primary_output(server); /* the top-level fields are the primary output's */
+	struct camera pc = po ? po->cam : (struct camera){0, 0, 1.0};
+	sw = 960, sh = 540;
+	if (po) {
+		output_half(po, &sw, &sh);
+	}
 	size_t at = snprintf(buf, sizeof(buf), "{\"constellation\":");
 	at = json_str(buf, sizeof(buf), at, server->constellation_name);
 	at += snprintf(buf + at, sizeof(buf) - at, ",\"current\":");
-	at = json_str(buf, sizeof(buf), at, server->current_star ? server->current_star->name : "");
+	at = json_str(buf, sizeof(buf), at, po && po->current_star ? po->current_star->name : "");
 	at += snprintf(buf + at, sizeof(buf) - at,
-		",\"overview\":%s,\"zoom\":%.4f,\"cam\":[%.1f,%.1f],\"screen\":[%.0f,%.0f],\"stars\":[",
-		server->overview ? "true" : "false", server->zoom, server->cam_x, server->cam_y, sw * 2, sh * 2);
+		",\"overview\":%s,\"zoom\":%.4f,\"cam\":[%.1f,%.1f],\"screen\":[%.0f,%.0f],\"outputs\":[",
+		po && po->overview ? "true" : "false", pc.zoom, pc.x, pc.y, sw * 2, sh * 2);
+	struct tinywl_output *o; /* every monitor's own view; the fields above are the primary's */
+	wl_list_for_each(o, &server->outputs, link) {
+		struct wlr_box ob;
+		output_box(o, &ob);
+		at += snprintf(buf + at, sizeof(buf) - at, "%s{\"name\":", o->link.prev == &server->outputs ? "" : ",");
+		at = json_str(buf, sizeof(buf), at, o->wlr_output->name);
+		at += snprintf(buf + at, sizeof(buf) - at, ",\"x\":%d,\"y\":%d,\"screen\":[%d,%d],\"current\":", ob.x, ob.y, ob.width, ob.height);
+		at = json_str(buf, sizeof(buf), at, o->current_star ? o->current_star->name : "");
+		at += snprintf(buf + at, sizeof(buf) - at, ",\"overview\":%s,\"zoom\":%.4f,\"cam\":[%.1f,%.1f]}",
+			o->overview ? "true" : "false", o->cam.zoom, o->cam.x, o->cam.y);
+	}
+	at += snprintf(buf + at, sizeof(buf) - at, "],\"stars\":[");
 	struct star *st;
 	wl_list_for_each(st, &server->stars, link) {
 		int windows = 0;

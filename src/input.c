@@ -82,11 +82,16 @@ void server_new_keyboard(struct tinywl_server *server,
 	keyboard->server = server;
 	keyboard->wlr_keyboard = wlr_keyboard;
 
-	/* An unknown layout would leave the keyboard without a keymap, so fall back to xkb's own default. */
-	if (keyboard_set_layout(wlr_keyboard, server->kb_layout[0] ? server->kb_layout : NULL) != 0) {
-		keyboard_set_layout(wlr_keyboard, NULL);
+	/* A virtual keyboard (wtype...) sends its own keymap, so it keeps it and stays out of server->keyboards,
+	 * whose members get the configured layout pushed onto them. */
+	bool virt = wlr_input_device_get_virtual_keyboard(device) != NULL;
+	if (!virt) {
+		/* An unknown layout would leave the keyboard without a keymap, so fall back to xkb's own default. */
+		if (keyboard_set_layout(wlr_keyboard, server->kb_layout[0] ? server->kb_layout : NULL) != 0) {
+			keyboard_set_layout(wlr_keyboard, NULL);
+		}
+		wlr_keyboard_set_repeat_info(wlr_keyboard, g_input.rate, g_input.delay);
 	}
-	wlr_keyboard_set_repeat_info(wlr_keyboard, g_input.rate, g_input.delay);
 
 	/* Here we set up listeners for keyboard events. */
 	keyboard->modifiers.notify = keyboard_handle_modifiers;
@@ -96,10 +101,24 @@ void server_new_keyboard(struct tinywl_server *server,
 	keyboard->destroy.notify = keyboard_handle_destroy;
 	wl_signal_add(&device->events.destroy, &keyboard->destroy);
 
+	if (virt) {
+		wl_list_init(&keyboard->link); /* so the destroy handler can still unlink it */
+		if (!wlr_seat_get_keyboard(server->seat)) { /* no physical keyboard: focus needs one on the seat */
+			wlr_seat_set_keyboard(server->seat, wlr_keyboard);
+		}
+		return;
+	}
 	wlr_seat_set_keyboard(server->seat, keyboard->wlr_keyboard);
 
 	/* And add the keyboard to our list of keyboards */
 	wl_list_insert(&server->keyboards, &keyboard->link);
+}
+
+void server_new_virtual_keyboard(struct wl_listener *listener, void *data) {
+	struct tinywl_server *server = wl_container_of(listener, server, new_virtual_keyboard);
+	struct wlr_virtual_keyboard_v1 *vkb = data;
+	server_new_keyboard(server, &vkb->keyboard.base);
+	wlr_seat_set_capabilities(server->seat, server->seat->capabilities | WL_SEAT_CAPABILITY_KEYBOARD);
 }
 
 static void pointer_apply(struct libinput_device *li) {
@@ -200,6 +219,12 @@ void server_new_input(struct wl_listener *listener, void *data) {
 	wlr_seat_set_capabilities(server->seat, caps);
 }
 
+void server_new_virtual_pointer(struct wl_listener *listener, void *data) {
+	struct tinywl_server *server = wl_container_of(listener, server, new_virtual_pointer);
+	struct wlr_virtual_pointer_v1_new_pointer_event *event = data;
+	server_new_pointer(server, &event->new_pointer->pointer.base);
+}
+
 void seat_request_cursor(struct wl_listener *listener, void *data) {
 	struct tinywl_server *server = wl_container_of(
 			listener, server, request_cursor);
@@ -236,8 +261,8 @@ void seat_request_activate(struct wl_listener *listener, void *data) {
 	struct tinywl_toplevel *tl;
 	wl_list_for_each(tl, &server->toplevels, link) {
 		if (tl_surface(tl) == event->surface) {
-			if (tl->star && tl->star != server->current_star) {
-				fly_to_star(server, tl->star);
+			if (tl->star && tl->home && tl->star != tl->home->current_star) {
+				fly_to_star(tl->home, tl->star);
 			}
 			focus_toplevel(tl);
 			return;

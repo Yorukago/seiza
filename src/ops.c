@@ -5,16 +5,24 @@
 
 void op_overview(void *ud) {
 	struct tinywl_server *server = ud;
-	if (server->overview) {
-		fly_to_star(server, server->current_star);
+	struct tinywl_output *o = active_output(server);
+	if (!o) {
+		return;
+	}
+	if (o->overview) {
+		fly_to_star(o, o->current_star);
 	} else {
-		enter_overview(server);
+		enter_overview(o);
 	}
 }
 
 int op_new_star(void *ud) {
 	struct tinywl_server *server = ud;
-	fly_to_star(server, star_create(server));
+	struct star *s = star_create(server);
+	struct tinywl_output *o = active_output(server);
+	if (o) {
+		fly_to_star(o, s);
+	}
 	persist_save(server);
 	return 0;
 }
@@ -79,15 +87,20 @@ static void stars_clear(struct tinywl_server *server) {
 		wlr_scene_node_destroy(&s->marker->node);
 		free(s);
 	}
-	server->current_star = NULL;
+	struct tinywl_output *o;
+	wl_list_for_each(o, &server->outputs, link) {
+		o->current_star = NULL;
+	}
 	server->hover_star = NULL;
+	server->drag_star = NULL;
 	server->nlinks = 0;
 }
 
 /* Star n of the constellation, counting from 1 in creation order; 0 is the current one. */
 struct star *star_nth(struct tinywl_server *server, int n) {
 	if (n == 0) {
-		return server->current_star;
+		struct tinywl_output *o = active_output(server);
+		return o ? o->current_star : NULL;
 	}
 	struct star *s;
 	wl_list_for_each(s, &server->stars, link) {
@@ -113,7 +126,9 @@ int op_delete_star(void *ud, int n) {
 	}
 	struct star *next = wl_container_of(s->link.next == &server->stars ?
 		server->stars.next : s->link.next, next, link);
-	bool was_current = s == server->current_star;
+	if (server->drag_star == s) {
+		server->drag_star = NULL;
+	}
 	int gone = 0; /* its place in the list: the threads to it go, and later stars move up one */
 	for (struct star *t = s; t->link.prev != &server->stars; ) {
 		t = wl_container_of(t->link.prev, t, link);
@@ -132,10 +147,16 @@ int op_delete_star(void *ud, int n) {
 	wlr_scene_node_destroy(&s->marker->node);
 	free(s);
 	server->hover_star = NULL;
-	if (was_current) {
-		fly_to_star(server, next);
-	} else {
-		relayout_all(server); /* the camera stays where it is */
+	bool moved = false;
+	struct tinywl_output *o;
+	wl_list_for_each(o, &server->outputs, link) {
+		if (o->current_star == s) { /* an output that was in the deleted star flies on to the next */
+			fly_to_star(o, next);
+			moved = true;
+		}
+	}
+	if (!moved) {
+		relayout_all(server); /* the cameras stay where they are */
 	}
 	persist_save(server);
 	return 0;
@@ -201,8 +222,9 @@ void op_debug_windows(void *ud) {
 	struct tinywl_server *server = ud;
 	struct tinywl_toplevel *tl;
 	int i = 0;
+	struct tinywl_output *ao = active_output(server);
 	wlr_log(WLR_INFO, "seiza windows: zoom %.2f, camera (%.0f,%.0f), pointer focus %p, keyboard focus %p",
-		server->zoom, server->cam_x, server->cam_y, (void *)server->seat->pointer_state.focused_surface, (void *)server->seat->keyboard_state.focused_surface);
+		ao ? ao->cam.zoom : 1.0, ao ? ao->cam.x : 0.0, ao ? ao->cam.y : 0.0, (void *)server->seat->pointer_state.focused_surface, (void *)server->seat->keyboard_state.focused_surface);
 	wl_list_for_each(tl, &server->all_toplevels, all_link) { /* mapped ones, and ones that exist but are not shown */
 		struct wlr_box g = tl_geometry(tl);
 		int star = 0;
@@ -244,10 +266,11 @@ int op_debug_pointer(void *ud, double x, double y, int act) {
 		struct wlr_surface *surf = NULL;
 		struct tinywl_toplevel *t = desktop_toplevel_at(server, server->cursor->x, server->cursor->y, &surf, &sx, &sy);
 		wlr_log(WLR_INFO, "seiza debug: asked (%.0f,%.0f) cursor (%.1f,%.1f) cam (%.0f,%.0f) zoom %.2f -> window %p surface %p local (%.1f,%.1f)",
-			x, y, server->cursor->x, server->cursor->y, server->cam_x, server->cam_y, server->zoom, (void *)t, (void *)surf, sx, sy);
+			x, y, server->cursor->x, server->cursor->y, active_output(server) ? active_output(server)->cam.x : 0.0,
+			active_output(server) ? active_output(server)->cam.y : 0.0, active_output(server) ? active_output(server)->cam.zoom : 1.0, (void *)t, (void *)surf, sx, sy);
 	}
 	if (act == 2) {
-		zoom_at(server, 1 / 1.1); /* one wheel notch out, like Super+scroll */
+		zoom_at(active_output(server), 1 / 1.1); /* one wheel notch out, like Super+scroll */
 		process_cursor_motion(server, now_ms += 50);
 		wlr_seat_pointer_notify_frame(server->seat);
 	}
@@ -307,14 +330,16 @@ int op_load(void *ud, const char *name) {
 	persist_apply(server, &c);
 	int n = 0;
 	struct tinywl_toplevel *tl;
+	struct star *first = wl_container_of(server->stars.next, first, link);
 	wl_list_for_each(tl, &server->all_toplevels, all_link) {
-		tl->star = server->current_star;
+		tl->star = first;
+		tl->home = primary_output(server);
 		tl->wx = tl->star->cx - STAR_W / 2.0 + 60 + 40 * (n % 8);
 		tl->wy = tl->star->cy - STAR_H / 2.0 + 60 + 40 * (n % 8);
 		n++;
 	}
 	constellation_set_last(server->cfg_dir, name);
-	fly_to_star(server, server->current_star);
+	fly_outputs_home(server);
 	return 0;
 }
 
@@ -334,12 +359,15 @@ int op_new_constellation(void *ud, const char *name) {
 }
 
 /* SEIZA: slide the camera by (dx, dy) screen pixels. */
-void pan_camera(struct tinywl_server *server, double dx, double dy) {
-	anim_cancel(server);
-	server->cam_x += dx;
-	server->cam_y += dy;
-	relayout_all(server);
-	update_current_star(server);
+void pan_camera(struct tinywl_output *o, double dx, double dy) {
+	if (!o) {
+		return;
+	}
+	anim_cancel(o);
+	o->cam.x += dx;
+	o->cam.y += dy;
+	relayout_all(o->server);
+	update_current_star(o);
 }
 
 void op_quit(void *ud) {
@@ -347,31 +375,47 @@ void op_quit(void *ud) {
 	wl_display_terminate(server->wl_display);
 }
 
-static void op_pan(void *ud, int dx, int dy) { pan_camera(ud, dx, dy); }
+static void op_pan(void *ud, int dx, int dy) {
+	struct tinywl_output *o = active_output(ud);
+	if (o) {
+		pan_camera(o, dx, dy);
+	}
+}
 
 /* Reset zoom to 1:1, keeping the screen center fixed. */
 static void op_zoom_reset(void *ud) {
 	struct tinywl_server *server = ud;
-	if (server->overview) {
+	struct tinywl_output *o = active_output(server);
+	if (!o || o->overview) {
 		return;
 	}
-	anim_cancel(server);
+	anim_cancel(o);
 	double sx, sy;
-	screen_center(server, &sx, &sy);
-	server->cam_x = (server->cam_x + sx) / server->zoom - sx;
-	server->cam_y = (server->cam_y + sy) / server->zoom - sy;
-	server->zoom = 1.0;
+	output_half(o, &sx, &sy);
+	o->cam.x = (o->cam.x + sx) / o->cam.zoom - sx;
+	o->cam.y = (o->cam.y + sy) / o->cam.zoom - sy;
+	o->cam.zoom = 1.0;
 	relayout_all(server);
+}
+
+/* The window switcher and Alt-Tab only know the windows of the output the pointer is on. */
+static bool on_active_output(struct tinywl_server *server, const struct tinywl_toplevel *tl) {
+	return tl->home == active_output(server);
 }
 
 static void op_cycle_window(void *ud) {
 	struct tinywl_server *server = ud;
-	if (wl_list_length(&server->toplevels) < 2) {
-		return;
+	struct tinywl_toplevel *tl, *oldest = NULL; /* the list is most recently used first */
+	int n = 0;
+	wl_list_for_each(tl, &server->toplevels, link) {
+		if (on_active_output(server, tl)) {
+			n++;
+			oldest = tl;
+		}
 	}
-	struct tinywl_toplevel *next_toplevel =
-		wl_container_of(server->toplevels.prev, next_toplevel, link);
-	focus_toplevel(next_toplevel);
+	if (n >= 2) {
+		focus_toplevel(oldest);
+	}
 }
 
 /* Reap every launched program that has exited (no zombies). */
@@ -396,7 +440,11 @@ void op_spawn(void *ud, const char *cmdline) {
 /* The only thing that ever launches remembered apps: an explicit request. */
 static int op_relaunch(void *ud) {
 	struct tinywl_server *server = ud;
-	struct star *s = server->current_star;
+	struct tinywl_output *o = active_output(server);
+	struct star *s = o ? o->current_star : NULL;
+	if (!s) {
+		return -1;
+	}
 	wlr_log(WLR_INFO, "seiza: relaunching %d app(s) for %s", s->napps, s->name);
 	for (int i = 0; i < s->napps; i++) {
 		op_spawn(server, s->apps[i]);
@@ -416,7 +464,7 @@ static struct tinywl_toplevel *focused_toplevel(struct tinywl_server *server) {
  * and comes back on mode 0. Dragging or resizing a maximized or fullscreen window un-maximizes it (begin_interactive). */
 void toplevel_set_mode(struct tinywl_toplevel *tl, int mode) {
 	struct tinywl_server *server = tl->server;
-	if (mode == tl->mode || !tl->star || !tl_ready(tl)) {
+	if (mode == tl->mode || !tl->star || !tl->home || !tl_ready(tl)) {
 		return;
 	}
 	if (tl->mode == 0) {
@@ -432,24 +480,25 @@ void toplevel_set_mode(struct tinywl_toplevel *tl, int mode) {
 		tl->wy = tl->saved_wy;
 		tl_set_size(tl, tl->saved_w, tl->saved_h);
 	} else {
-		struct wlr_box r = mode == 2 ? server->full : server->usable;
+		struct wlr_box r = mode == 2 ? tl->home->full : tl->home->usable;
 		int w = r.width ? r.width : STAR_W, h = r.height ? r.height : STAR_H;
-		tl->wx = tl->star->cx - STAR_W / 2.0 + (r.width ? r.x - server->full.x : 0);
-		tl->wy = tl->star->cy - STAR_H / 2.0 + (r.height ? r.y - server->full.y : 0);
+		tl->wx = tl->star->cx - STAR_W / 2.0 + (r.width ? r.x - tl->home->full.x : 0);
+		tl->wy = tl->star->cy - STAR_H / 2.0 + (r.height ? r.y - tl->home->full.y : 0);
 		tl_set_size(tl, w, h);
 	}
 	tl_set_maximized(tl, mode == 1);
 	tl_set_fullscreen(tl, mode == 2);
 	layout_toplevel(tl);
 	tile_star(server, tl->star);
-	if (tl->star == server->current_star) {
-		fly_to_star(server, tl->star);
+	if (tl->star == tl->home->current_star) {
+		fly_to_star(tl->home, tl->star);
 	}
 }
 
 static void op_toggle_tile(void *ud) {
 	struct tinywl_server *server = ud;
-	struct star *s = server->current_star;
+	struct tinywl_output *o = active_output(server);
+	struct star *s = o ? o->current_star : NULL;
 	if (s) {
 		s->tiled = star_tiled(s) ? -1 : 1;
 		tile_star(server, s);
@@ -470,6 +519,7 @@ static void op_move_window(void *ud, int dx, int dy) {
 		tl->wx += dx;
 		tl->wy += dy;
 		layout_toplevel(tl);
+		toplevel_follow_output(tl);
 	}
 }
 
@@ -516,7 +566,10 @@ static int op_goto_star(void *ud, int n) {
 	struct star *s;
 	wl_list_for_each(s, &server->stars, link) {
 		if (--n == 0) {
-			fly_to_star(server, s);
+			struct tinywl_output *o = active_output(server);
+			if (o) {
+				fly_to_star(o, s);
+			}
 			return 0;
 		}
 	}
@@ -552,6 +605,9 @@ static void op_switcher(void *ud) {
 	}
 	struct tinywl_toplevel *tl;
 	wl_list_for_each(tl, &server->toplevels, link) {
+		if (!on_active_output(server, tl)) {
+			continue;
+		}
 		const char *app = tl->xsurface ? tl->xsurface->class : tl->xdg_toplevel ? tl->xdg_toplevel->app_id : NULL;
 		const char *title = tl->xsurface ? tl->xsurface->title : tl->xdg_toplevel ? tl->xdg_toplevel->title : NULL;
 		char line[512];
@@ -571,9 +627,9 @@ static int op_focus_window(void *ud, int n) {
 	struct tinywl_server *server = ud;
 	struct tinywl_toplevel *tl;
 	wl_list_for_each(tl, &server->toplevels, link) {
-		if (--n == 0) {
-			if (tl->star && tl->star != server->current_star) {
-				fly_to_star(server, tl->star);
+		if (on_active_output(server, tl) && --n == 0) {
+			if (tl->star && tl->home && tl->star != tl->home->current_star) {
+				fly_to_star(tl->home, tl->star);
 			}
 			focus_toplevel(tl);
 			return 0;
@@ -634,10 +690,25 @@ static int op_night(void *ud, const char *mode) {
 	return 0;
 }
 
+static int op_focus_output(void *ud, const char *name) {
+	struct tinywl_server *server = ud;
+	struct tinywl_output *o;
+	wl_list_for_each(o, &server->outputs, link) {
+		if (strcmp(o->wlr_output->name, name) == 0) {
+			struct wlr_box b;
+			output_box(o, &b);
+			wlr_cursor_warp(server->cursor, NULL, b.x + b.width / 2.0, b.y + b.height / 2.0);
+			process_cursor_motion(server, (uint32_t)now_ms());
+			return 0;
+		}
+	}
+	return -1;
+}
+
 const struct cmd_ops seiza_ops = {
 	op_overview, op_new_star, op_delete_star, op_save, op_load, op_new_constellation, op_relaunch,
 	op_reload_config, op_quit, op_pan, op_zoom_reset, op_cycle_window, op_spawn,
 	op_move_window, op_resize_window, op_close_window, op_goto_star, op_help, op_focus_dir,
 	op_toggle_maximize, op_set_figure, op_rename_star, op_add_star_at, op_move_star, op_debug_windows, op_debug_pointer, op_toggle_link,
-	op_switcher, op_focus_window, op_toggle_tile, op_night, op_keymap, op_keymap_next,
+	op_switcher, op_focus_window, op_toggle_tile, op_night, op_keymap, op_keymap_next, op_focus_output,
 };

@@ -107,15 +107,17 @@ struct Shooter {
 }
 
 /// Stream camera updates from the compositor into the event loop.
-fn read_state(tx: channel::Sender<Msg>) {
+/// `output` is the monitor this starfield draws for (`--on NAME`); without it, the primary monitor.
+fn read_state(tx: channel::Sender<Msg>, output: Option<String>) {
     seiza_common::subscribe(|st| {
-        let cam = Cam { x: st.cam.0, y: st.cam.1, zoom: st.zoom, screen: st.screen };
+        let view = st.view_of(output.as_deref());
+        let cam = Cam { x: view.cam.0, y: view.cam.1, zoom: view.zoom, screen: view.screen };
         let stars = st
             .stars
             .iter()
-            .map(|s| SkyStar { name: s.name.clone(), x: s.x, y: s.y, windows: s.windows, current: s.name == st.current })
+            .map(|s| SkyStar { name: s.name.clone(), x: s.x, y: s.y, windows: s.windows, current: s.name == view.current })
             .collect();
-        tx.send(Msg { overview: st.overview, cam, stars, links: st.links }).is_ok() // false once the main loop is gone
+        tx.send(Msg { overview: view.overview, cam, stars, links: st.links }).is_ok() // false once the main loop is gone
     });
 }
 
@@ -207,7 +209,6 @@ struct Starfield {
     exit: bool,
     target: Cam,
     cur: Cam,
-    at: (f64, f64), // where this monitor sits in the compositor's layout: 0,0 for the primary one
     sky_stars: Vec<SkyStar>,
     sky_links: Vec<(usize, usize)>,
     overview: bool,
@@ -579,11 +580,11 @@ fn main() {
     let layer_shell = LayerShell::bind(&globals, &qh).expect("compositor has no layer-shell");
     let shm = Shm::bind(&globals, &qh).expect("wl_shm missing");
 
-    // `--on NAME --at X,Y`: the starfield for a monitor plugged in later, which the compositor starts and
-    // which shows the part of the one sky that monitor covers.
+    // `--on NAME`: the starfield for a monitor plugged in later, which the compositor starts and
+    // which follows that monitor's own camera.
     let args: Vec<String> = std::env::args().collect();
     let arg = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1));
-    let at: (f64, f64) = arg("--at").and_then(|v| v.split_once(',')).and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?))).unwrap_or((0.0, 0.0));
+    let on = arg("--on").cloned();
     let namespace = match arg("--on") { Some(name) => format!("seiza-starfield@{name}"), None => "seiza-starfield".into() };
     let layer = layer_shell.create_layer_surface(&qh, compositor.create_surface(&qh), Layer::Background, Some(namespace), None);
     layer.set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
@@ -605,7 +606,6 @@ fn main() {
         exit: false,
         target: cam,
         cur: cam,
-        at,
         sky_stars: Vec::new(),
         sky_links: Vec::new(),
         overview: false,
@@ -645,12 +645,12 @@ fn main() {
     WaylandSource::new(conn, event_queue).insert(handle.clone()).unwrap();
 
     let (tx, rx) = channel::channel();
-    thread::spawn(move || read_state(tx));
+    thread::spawn(move || read_state(tx, on));
     let qh_rx = qh.clone();
     handle
         .insert_source(rx, move |ev, _, app: &mut Starfield| {
             if let channel::Event::Msg(m) = ev {
-                app.target = Cam { x: m.cam.x + app.at.0, y: m.cam.y + app.at.1, ..m.cam }; // the camera, seen from this monitor
+                app.target = m.cam; // this monitor's own camera
                 app.overview = m.overview;
                 app.sky_stars = m.stars;
                 app.sky_gen = app.sky_gen.wrapping_add(1);

@@ -104,6 +104,15 @@ int cmd_run(const struct cmd_ops *ops, void *ud, const char *line, char *out, si
 		}
 		return reply(out, outn, ops->focus_window(ud, n), "no such window");
 	}
+	if (IS("focus-output")) {
+		NEED(1);
+		for (const char *c = w[2]; *c; c++) { /* an output name: DP-1, eDP-1, HDMI-A-1, HEADLESS-1 */
+			if (!isalnum((unsigned char)*c) && *c != '-' && *c != '_' && *c != '.' && *c != ':') {
+				return reply(out, outn, -1, "bad name (use letters, digits, - _ . and :)");
+			}
+		}
+		return reply(out, outn, ops->focus_output(ud, w[2]), "no such output");
+	}
 	if (IS("cycle-window")) { NEED(0); ops->cycle_window(ud); return reply(out, outn, 0, ""); }
 	if (IS("new-star")) { NEED(0); return reply(out, outn, ops->new_star(ud), "could not create star"); }
 	if (IS("delete-star")) {

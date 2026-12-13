@@ -46,6 +46,7 @@ switches it on and off.
 | `zoom-reset` | zoom back to 1:1 |
 | `focus DX DY` | focus the nearest window in that direction, e.g. `focus -1 0` |
 | `focus-window N` | focus window N of the last `switch` list (flies to its star) |
+| `focus-output NAME` | put the pointer in the middle of that output (`DP-1`, `eDP-1`...): `pan`, `zoom-reset`, `overview`, `goto`, `switch` and `cycle-window` act on the output the pointer is on |
 | `cycle-window` | focus the next window |
 | `switch` | open the Super+Tab window list |
 | `move-window DX DY` / `resize-window DX DY` | nudge the focused window, in pixels |
@@ -84,6 +85,8 @@ $ seiza subscribe | jq -c '[.current, .zoom]'
 ```json
 {"constellation":"default","current":"Work","overview":false,"zoom":1.0000,
  "cam":[2720.0,180.0],"screen":[1280,720],
+ "outputs":[{"name":"eDP-1","x":0,"y":0,"screen":[1280,720],"current":"Work","overview":false,"zoom":1.0000,"cam":[2720.0,180.0]},
+            {"name":"DP-2","x":1280,"y":0,"screen":[2560,1440],"current":"star 0","overview":false,"zoom":0.5000,"cam":[-200.0,90.0]}],
  "stars":[{"name":"star 0","x":960,"y":540,"w":1920,"h":1080,"windows":0},
           {"name":"Work","x":3360,"y":540,"w":1920,"h":1080,"windows":2}],
  "links":[[0,1]]}
@@ -95,12 +98,13 @@ $ seiza subscribe | jq -c '[.current, .zoom]'
 | `current` | the star the camera is in (the one under the screen centre; stays as it was in empty space) |
 | `overview` | true in the constellation view |
 | `zoom` | camera zoom, 1.0 = one world pixel per screen pixel |
-| `cam` | camera position, in screen pixels |
+| `cam` | camera position, in screen pixels, relative to the top-left corner of the output |
 | `screen` | the output size in pixels |
+| `outputs[]` | every monitor has **its own camera**: `name`, its place `x` `y` in the layout, and its own `screen`, `current`, `overview`, `zoom` and `cam`. The fields above are the primary (first) monitor's, so a program that knows one monitor keeps working |
 | `stars[]` | every star: `name`, centre `x` `y`, size `w` `h` (world pixels), and how many `windows` it holds |
 | `links[]` | threads, as pairs of **0-based** indexes into `stars` |
 
-Where something is on screen: `screen position = world position * zoom - cam`.
+Where something is on screen: `screen position = world position * zoom - cam`, on the monitor whose camera you read. A window shows on one monitor only, the one it is on.
 
 While the camera glides, the state changes on every step, so a single `goto` can send dozens of
 lines. If you only care about the star, compare `current` with the last line you saw.

@@ -50,7 +50,7 @@ void xwl_request_maximize(struct wl_listener *listener, void *data) {
 
 void xwl_request_activate(struct wl_listener *listener, void *data) {
 	struct tinywl_toplevel *tl = wl_container_of(listener, tl, request_activate);
-	if (tl_ready(tl) && tl->star == tl->server->current_star) { /* a program in another star does not pull you there */
+	if (tl_ready(tl) && tl->home && tl->star == tl->home->current_star) { /* a program in another star does not pull you there */
 		focus_toplevel(tl);
 	}
 }
@@ -117,6 +117,7 @@ void um_map(struct wl_listener *listener, void *data) {
 	}
 	u->ax = owner ? owner->wx : 0;
 	u->ay = owner ? owner->wy : 0;
+	u->home = owner ? owner->home : active_output(u->server);
 	u->commit.notify = um_commit;
 	wl_signal_add(&u->xs->surface->events.commit, &u->commit); /* after the scene's own */
 	u->committing = true;

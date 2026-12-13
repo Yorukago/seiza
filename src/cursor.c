@@ -33,14 +33,17 @@ struct tinywl_toplevel *desktop_toplevel_at(
 	if (layer_surface_at(server, lx, ly, true, surface, sx, sy)) {
 		return NULL; /* a surface, but no window: callers check `surface` */
 	}
-	if (server->overview) {
+	struct tinywl_output *home = output_at(server, lx, ly);
+	if (!home || home->overview) {
 		return NULL; /* the overview is look-and-pick only, windows get no input */
 	}
-	double wxc = (lx + server->cam_x) / server->zoom;
-	double wyc = (ly + server->cam_y) / server->zoom;
+	double wxc, wyc; /* the point in world coordinates, through the camera of the output it is on */
+	struct wlr_box hb;
+	output_box(home, &hb);
+	cam_to_world(&home->cam, hb.x, hb.y, lx, ly, &wxc, &wyc);
 	struct xunmanaged *um;
 	wl_list_for_each_reverse(um, &server->unmanaged, link) { /* menus and tooltips: a surface, but no window */
-		if (um->surf) {
+		if (um->surf && um->home == home) {
 			struct wlr_surface *s = wlr_surface_surface_at(um->xs->surface, wxc - um->ax - um->xs->x, wyc - um->ay - um->xs->y, sx, sy);
 			if (s) {
 				*surface = s;
@@ -50,6 +53,9 @@ struct tinywl_toplevel *desktop_toplevel_at(
 	}
 	struct tinywl_toplevel *tl;
 	wl_list_for_each(tl, &server->toplevels, link) {
+		if (tl->home != home) {
+			continue; /* a window is only there on the output it is drawn on */
+		}
 		struct wlr_surface *s = tl_surface_at(tl, wxc - tl->wx, wyc - tl->wy, sx, sy);
 		if (s) {
 			*surface = s;
@@ -67,14 +73,14 @@ void reset_cursor_mode(struct tinywl_server *server) {
 	struct star *from = tl ? tl->star : NULL;
 	if (server->cursor_mode == TINYWL_CURSOR_MOVE && tl) {
 		struct wlr_box g = tl_geometry(tl);
-		struct star *s = star_at(server, tl->wx + g.x + g.width / 2.0,
-			tl->wy + g.y + g.height / 2.0);
+		struct star *s = star_at(server, tl->wx + g.width / 2.0,
+			tl->wy + g.height / 2.0);
 		if (s) {
 			tl->star = s;
 		}
 	}
-	if (server->cursor_mode == TINYWL_CURSOR_PAN) {
-		update_current_star(server);
+	if (server->cursor_mode == TINYWL_CURSOR_PAN && server->pan_output) {
+		update_current_star(server->pan_output);
 	}
 	if (tl && server->cursor_mode != TINYWL_CURSOR_PASSTHROUGH) { /* a tiled star puts a moved or resized window back in its tile */
 		tile_star(server, from);
@@ -90,8 +96,14 @@ void reset_cursor_mode(struct tinywl_server *server) {
 void process_cursor_move(struct tinywl_server *server) {
 	/* Move the grabbed toplevel to the new position. */
 	struct tinywl_toplevel *toplevel = server->grabbed_toplevel;
-	toplevel->wx = (server->cursor->x + server->cam_x) / server->zoom - server->grab_x;
-	toplevel->wy = (server->cursor->y + server->cam_y) / server->zoom - server->grab_y;
+	struct tinywl_output *under = output_at(server, server->cursor->x, server->cursor->y);
+	if (under && under != toplevel->home && !under->overview) { /* the cursor crossed the edge: the window goes with it, unless that monitor shows only stars */
+		toplevel_rehome(toplevel, under);
+	}
+	double cwx, cwy;
+	cursor_world(toplevel->home, server, &cwx, &cwy);
+	toplevel->wx = cwx - server->grab_x;
+	toplevel->wy = cwy - server->grab_y;
 	layout_toplevel(toplevel);
 }
 
@@ -107,8 +119,10 @@ void process_cursor_resize(struct tinywl_server *server) {
 	 * size, then commit any movement that was prepared.
 	 */
 	struct tinywl_toplevel *toplevel = server->grabbed_toplevel;
-	double border_x = (server->cursor->x + server->cam_x) / server->zoom - server->grab_x;
-	double border_y = (server->cursor->y + server->cam_y) / server->zoom - server->grab_y;
+	double cwx, cwy;
+	cursor_world(toplevel->home, server, &cwx, &cwy);
+	double border_x = cwx - server->grab_x;
+	double border_y = cwy - server->grab_y;
 	int new_left = server->grab_geobox.x;
 	int new_right = server->grab_geobox.x + server->grab_geobox.width;
 	int new_top = server->grab_geobox.y;
@@ -137,9 +151,8 @@ void process_cursor_resize(struct tinywl_server *server) {
 		}
 	}
 
-	struct wlr_box geo = tl_geometry(toplevel), *geo_box = &geo;
-	toplevel->wx = new_left - geo_box->x;
-	toplevel->wy = new_top - geo_box->y;
+	toplevel->wx = new_left;
+	toplevel->wy = new_top;
 	layout_toplevel(toplevel);
 
 	int new_width = new_right - new_left;
@@ -208,6 +221,7 @@ void corner_motion(struct tinywl_server *server) {
 void process_cursor_motion(struct tinywl_server *server, uint32_t time) {
 	idle_activity(server);
 	corner_motion(server);
+	popups_follow(server);
 	if (server->locked) { /* the pointer belongs to the lock surface */
 		struct wlr_session_lock_surface_v1 *ls = NULL;
 		if (server->lock && !wl_list_empty(&server->lock->surfaces)) {
@@ -222,7 +236,8 @@ void process_cursor_motion(struct tinywl_server *server, uint32_t time) {
 		return;
 	}
 	/* SEIZA: in the overview the pointer only picks stars. */
-	if (server->overview) {
+	struct tinywl_output *ov = server->drag_star ? overview_output(server) : active_output(server); /* a star drag stays on its monitor */
+	if (ov && ov->overview && server->cursor_mode == TINYWL_CURSOR_PASSTHROUGH) { /* a window drag or pan in progress ends the normal way */
 		wlr_cursor_set_xcursor(server->cursor, server->cursor_mgr, "default");
 		if (server->drag_star) {
 			if (!server->drag_moved && hypot(server->cursor->x - server->press_x, server->cursor->y - server->press_y) < 6) {
@@ -230,8 +245,8 @@ void process_cursor_motion(struct tinywl_server *server, uint32_t time) {
 			}
 			server->drag_moved = true;
 			star_move(server, server->drag_star,
-				(server->cursor->x - server->pan_last_x) / server->zoom,
-				(server->cursor->y - server->pan_last_y) / server->zoom);
+				(server->cursor->x - server->pan_last_x) / ov->cam.zoom,
+				(server->cursor->y - server->pan_last_y) / ov->cam.zoom);
 			server->pan_last_x = server->cursor->x;
 			server->pan_last_y = server->cursor->y;
 			return;
@@ -240,10 +255,10 @@ void process_cursor_motion(struct tinywl_server *server, uint32_t time) {
 		return;
 	}
 	/* SEIZA: dragging the canvas: the world follows the cursor like a map. */
-	if (server->cursor_mode == TINYWL_CURSOR_PAN) {
-		anim_cancel(server);
-		server->cam_x -= server->cursor->x - server->pan_last_x;
-		server->cam_y -= server->cursor->y - server->pan_last_y;
+	if (server->cursor_mode == TINYWL_CURSOR_PAN && server->pan_output) {
+		anim_cancel(server->pan_output);
+		server->pan_output->cam.x -= server->cursor->x - server->pan_last_x;
+		server->pan_output->cam.y -= server->cursor->y - server->pan_last_y;
 		server->pan_last_x = server->cursor->x;
 		server->pan_last_y = server->cursor->y;
 		relayout_all(server);
@@ -303,7 +318,8 @@ void server_cursor_motion(struct wl_listener *listener, void *data) {
 	 * generated the event. You can pass NULL for the device if you want to move
 	 * the cursor around without any input. */
 	/* Raw motion for programs that read it (games), in the window's own pixels. */
-	double z = server->zoom > 0 ? server->zoom : 1;
+	struct tinywl_output *ao = active_output(server);
+	double z = ao && ao->cam.zoom > 0 ? ao->cam.zoom : 1;
 	wlr_relative_pointer_manager_v1_send_relative_motion(server->relative_pointer, server->seat, (uint64_t)event->time_msec * 1000,
 			event->delta_x / z, event->delta_y / z, event->unaccel_dx / z, event->unaccel_dy / z);
 	if (pointer_locked(server)) {
@@ -345,12 +361,13 @@ void server_cursor_button(struct wl_listener *listener, void *data) {
 
 	/* SEIZA: in the constellation view a click on a star's dot flies into it and a
 	 * drag moves the star (and its windows). */
-	if (server->overview) {
+	struct tinywl_output *ao = server->drag_star ? overview_output(server) : active_output(server);
+	if (ao && ao->overview && server->cursor_mode == TINYWL_CURSOR_PASSTHROUGH) {
 		if (event->state == WL_POINTER_BUTTON_STATE_RELEASED && server->drag_star) {
 			struct star *d = server->drag_star, *o;
 			server->drag_star = NULL;
 			if (!server->drag_moved) {
-				fly_to_star(server, d);
+				fly_to_star(ao, d);
 				return;
 			}
 			wl_list_for_each(o, &server->stars, link) {
@@ -392,8 +409,11 @@ void server_cursor_button(struct wl_listener *listener, void *data) {
 			} else {
 				/* Pick the corner by which quadrant of the window was hit. */
 				struct wlr_box geometry = tl_geometry(toplevel), *geo = &geometry;
-				double mid_x = (toplevel->wx + geo->x + geo->width / 2.0) * server->zoom - server->cam_x;
-				double mid_y = (toplevel->wy + geo->y + geo->height / 2.0) * server->zoom - server->cam_y;
+				double mid_x, mid_y;
+				struct wlr_box hb;
+				output_box(toplevel->home, &hb);
+				cam_to_layout(&toplevel->home->cam, hb.x, hb.y, toplevel->wx + geo->width / 2.0,
+					toplevel->wy + geo->height / 2.0, &mid_x, &mid_y);
 				uint32_t edges = (server->cursor->x < mid_x ? WLR_EDGE_LEFT : WLR_EDGE_RIGHT) |
 					(server->cursor->y < mid_y ? WLR_EDGE_TOP : WLR_EDGE_BOTTOM);
 				begin_interactive(toplevel, TINYWL_CURSOR_RESIZE, edges);
@@ -402,6 +422,7 @@ void server_cursor_button(struct wl_listener *listener, void *data) {
 		}
 		/* Super-click on empty space: grab the canvas and drag it. */
 		server->cursor_mode = TINYWL_CURSOR_PAN;
+		server->pan_output = ao;
 		server->pan_last_x = server->cursor->x;
 		server->pan_last_y = server->cursor->y;
 		return;
@@ -439,7 +460,7 @@ void server_cursor_axis(struct wl_listener *listener, void *data) {
 	/* SEIZA: Super + scroll zooms toward the cursor (scroll up = zoom in) and is
 	 * not forwarded to the app. */
 	if (!server->locked && main_mod_held(server) && event->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL) {
-		zoom_at(server, event->delta < 0 ? 1.1 : 1 / 1.1);
+		zoom_at(active_output(server), event->delta < 0 ? 1.1 : 1 / 1.1);
 		return;
 	}
 	/* Notify the client with pointer focus of the axis event. */
