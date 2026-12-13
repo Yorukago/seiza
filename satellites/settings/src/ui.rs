@@ -655,7 +655,14 @@ impl Ui {
                 let rc = ysh_rc();
                 std::fs::write(&rc, with_voice(&std::fs::read_to_string(&rc).unwrap_or_default(), &val))
             }
-            _ => config::set(file, key, &val),
+            _ => {
+                // the compositor reads these from seiza.kdl only, so there has to be one
+                let kdl = config::path("seiza.kdl");
+                if matches!(file, "layout" | "night" | "idle" | "panel" | "input" | "screen") && !kdl.exists() {
+                    let _ = std::fs::create_dir_all(kdl.parent().unwrap()).and_then(|_| std::fs::write(&kdl, ""));
+                }
+                config::set(file, key, &val)
+            }
         };
         self.msg = match saved {
             Ok(()) => "saved..".into(),
@@ -665,7 +672,7 @@ impl Ui {
             "sky" => &["seiza-starfield"],
             "widgets" | "calendar" => &["seiza-widgets"],
             "weather" => &["seiza-bar", "seiza-widgets"],
-            "look" if key == "font" => &["seiza-bar", "seiza-widgets", "seiza-starfield", "seiza-osd"],
+            "look" if key == "font" => &["seiza-bar", "seiza-widgets", "seiza-starfield", "seiza-osd", "seiza-notify", "seiza-polkit"],
             "bar" => &["seiza-bar"],
             "look" if matches!(key, "clock" | "contrast_guard") => &["seiza-bar", "seiza-widgets", "seiza-starfield", "seiza-osd"],
             _ => &[],
@@ -700,6 +707,7 @@ impl Ui {
         let (cx, _, cw, _) = p.ctl_box;
         let t = ((bx - cx) / cw).clamp(0.0, 1.0);
         let v = ((min + (max - min) * t) / step).round() * step;
+        let v = if p.id == "night/temp" && v > 0.0 { v.max(1000.0) } else { v }; // below 1000 K the compositor clamps to it
         self.set(p.id, if step.fract() == 0.0 { format!("{v}") } else { format!("{v:.2}") })
     }
 
@@ -1135,6 +1143,34 @@ mod tests {
                 ui.set("night/from", half.into());
                 assert_eq!(config::get("night", "from").as_deref(), Some(half), "a half-typed value must not break the file");
                 assert_eq!(config::get("idle", "off").as_deref(), Some("86400"));
+            }
+        });
+    }
+
+    #[test]
+    fn without_a_seiza_kdl_the_compositors_settings_still_reach_it() {
+        with_config(|| {
+            let mut ui = Ui::new();
+            ui.set("idle/lock", "300".into());
+            let kdl = std::fs::read_to_string(config::path("seiza.kdl")).expect("the compositor reads these from seiza.kdl only");
+            assert!(kdl.contains("lock 300"), "{kdl}");
+        });
+    }
+
+    #[test]
+    fn a_little_warmth_is_not_the_deepest_red_and_the_font_reaches_every_program() {
+        with_config(|| {
+            let mut ui = Ui::new();
+            go_to(&mut ui, "screens");
+            let (w, h) = SCREEN;
+            let (cx, cy, cw, ch) = ui.control_at("night/temp");
+            ui.press(cx + cw * 0.05, cy + ch / 2.0, w, h, false);
+            assert_eq!(ui.values["night/temp"], "1000", "the compositor reads anything from 1 to 999 as 1000");
+            ui.press(cx, cy + ch / 2.0, w, h, false);
+            assert_eq!(ui.values["night/temp"], "0", "off stays reachable");
+            ui.set("look/font", "x".into());
+            for p in ["seiza-notify", "seiza-polkit"] {
+                assert!(ui.restart.contains(&p), "{p}");
             }
         });
     }

@@ -744,7 +744,7 @@ fn main() {
     if app.show.weather {
         let (cell, place) = (app.weather.clone(), seiza_common::config::get("weather", "place").unwrap_or_default());
         let units = if seiza_common::config::get("weather", "units").as_deref() == Some("imperial") { "u" } else { "m" };
-        let place: String = place.trim().chars().map(|c| if c.is_ascii_alphanumeric() || "-_,.".contains(c) { c } else { '+' }).collect();
+        let place = seiza_common::config::url_place(&place);
         thread::spawn(move || loop {
             let url = format!("https://wttr.in/{place}?{units}&format=%25t");
             if let Ok(o) = Command::new("curl").args(["-sf", "-m", "10", &url]).output() {

@@ -312,7 +312,7 @@ fn weather() -> String {
     let file = std::path::Path::new(&std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into())).join("seiza-weather");
     let age = std::fs::metadata(&file).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
     if age.is_none_or(|a| a.as_secs() > 1200) {
-        let place: String = seiza_common::config::get("weather", "place").unwrap_or_default().trim().chars().map(|c| if c.is_ascii_alphanumeric() || "-_,.".contains(c) { c } else { '+' }).collect();
+        let place = seiza_common::config::url_place(&seiza_common::config::get("weather", "place").unwrap_or_default());
         let units = if seiza_common::config::get("weather", "units").as_deref() == Some("imperial") { "u" } else { "m" };
         let url = format!("https://wttr.in/{place}?{units}&format=%25t%7C%25C");
         // -f: an error page is not saved over a good cache

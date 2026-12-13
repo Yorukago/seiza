@@ -26,6 +26,21 @@ pub fn get(file: &str, key: &str) -> Option<String> {
     crate::conf::load().and_then(|c| c.values.get(&format!("{file}/{key}")).cloned()).or_else(|| value(&std::fs::read_to_string(path(file)).ok()?, key).map(String::from))
 }
 
+/// A city as it goes into a web address: spaces as `+`, anything unusual as its UTF-8 bytes (Évora, São Paulo).
+pub fn url_place(place: &str) -> String {
+    place.trim().bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_,.".contains(&b) { (b as char).to_string() } else if b == b' ' { "+".into() } else { format!("%{b:02X}") }).collect()
+}
+
+#[cfg(test)]
+mod url_tests {
+    #[test]
+    fn a_city_with_accents_is_encoded_as_utf8() {
+        assert_eq!(super::url_place(" São Paulo "), "S%C3%A3o+Paulo");
+        assert_eq!(super::url_place("Évora"), "%C3%89vora");
+        assert_eq!(super::url_place("a?b&c"), "a%3Fb%26c");
+    }
+}
+
 /// `text` with `key` set to `val`: replaces the line if there is one, else adds it. Other lines stay as they are.
 fn with_value(text: &str, key: &str, val: &str) -> String {
     let mut done = false;
