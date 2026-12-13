@@ -31,7 +31,7 @@ const WHAT: &[(&str, &str, &str)] = &[
     ("seiza overview", "see every star", "Sky"),
     ("seiza new-star", "make a new star", "Sky"),
     ("seiza delete-star", "delete this star", "Sky"),
-    ("seiza relaunch", "restart satellites", "Session"),
+    ("seiza relaunch", "reopen this star's apps", "Sky"),
     ("seiza move-window", "move the window", "Windows"),
     ("seiza resize-window", "resize the window", "Windows"),
     ("seiza focus", "focus that way", "Windows"),
@@ -42,6 +42,7 @@ const WHAT: &[(&str, &str, &str)] = &[
     ("seiza-help", "this help", "Apps"),
     ("seiza tile", "tile this star", "Windows"),
     ("seiza switch", "window switcher", "Windows"),
+    ("seiza keymap-next", "switch the keyboard layout", "Session"),
     ("seiza-launcher --clip", "clipboard history", "Apps"),
     ("seiza-launcher --pass", "password vault", "Apps"),
     ("seiza-launcher", "launcher", "Apps"),
@@ -135,6 +136,76 @@ pub fn key_items(text: &str) -> Vec<Item> {
         }
     }
     out
+}
+
+/// What the keys file cannot say: the mouse, the touchpad, and the keys each program handles by itself.
+/// (group, keycaps separated by `|`, what it does). Keep it in step with the program that handles it.
+const FIXED: &[(&str, &[(&str, &str)])] = &[
+    ("Mouse and touchpad", &[
+        ("Super|left drag", "move the window"),
+        ("Super|right drag", "resize the window"),
+        ("Super|drag the sky", "pan the camera"),
+        ("Super|scroll", "zoom toward the pointer"),
+        ("3 fingers|swipe", "pan the camera"),
+        ("4 fingers|swipe", "next or previous star"),
+        ("pinch", "zoom (over a window: Super or 3 fingers)"),
+        ("rest in a corner", "open the side panel"),
+        ("Alt|Esc", "leave Seiza, like Super+Esc"),
+    ]),
+    ("In the overview", &[("click a star", "fly into it"), ("drag a star", "move it and its windows")]),
+    ("On the bar", &[
+        ("click a star dot", "fly to that star"),
+        ("click the mode icon", "browse constellations"),
+        ("scroll on volume", "louder or quieter"),
+        ("click volume or mic", "mute"),
+        ("click now playing", "play or pause"),
+        ("click the network", "open the side panel"),
+        ("click a tray icon", "right and middle click work too"),
+    ]),
+    ("On the cards and panel", &[
+        ("drag a card", "pin it to the star you drop it on"),
+        ("right click a card", "send it to the next star"),
+        ("click updates", "upgrade"),
+        ("right click Wi-Fi", "pick a network"),
+        ("right click Bluetooth", "pick a device"),
+    ]),
+    ("In the launcher", &[
+        ("Enter", "open"),
+        ("\u{2191} \u{2193}", "choose (among stars, all four arrows)"),
+        ("Tab", "list or stars"),
+        ("Shift|Tab", "window switcher: the one before (Tab: the next)"),
+        ("Esc", "close"),
+    ]),
+    ("In the clipboard", &[("Enter", "paste"), ("Tab", "pin until you log out"), ("Delete", "forget"), ("Esc", "close")]),
+    ("In the password vault", &[("Enter", "copy"), ("Tab", "next field (\u{2190} goes back)"), ("Esc", "back or close")]),
+    ("In the player", &[
+        ("space", "play or pause"),
+        ("\u{2191} \u{2193}", "volume, or move in a list"),
+        ("\u{2190} \u{2192}", "previous or next song"),
+        ("Tab", "next page"),
+        ("Delete", "remove the chosen one"),
+        ("Ctrl|v", "paste a search or a link"),
+        ("Ctrl|s", "save the queue"),
+        ("Ctrl|m", "shrink to the pill"),
+        ("right click the pill", "hide it"),
+    ]),
+    ("In the constellation editor", &[
+        ("click the sky", "add a star"),
+        ("drag a star", "move it"),
+        ("right click a star", "remove it"),
+        ("Delete", "remove the chosen star"),
+        ("click a figure twice", "lay your stars out on it"),
+    ]),
+    ("Browsing constellations", &[("\u{2190} \u{2192}", "choose"), ("Home/End", "first or last"), ("Enter", "go there")]),
+    ("In palettes", &[("Enter", "apply"), ("Tab", "save"), ("F2", "favourite"), ("PgUp/PgDn", "jump")]),
+    ("In settings and help", &[("\u{2190} \u{2192}", "previous or next page"), ("type", "search"), ("Ctrl|v", "paste into a box (settings)")]),
+];
+
+fn fixed_items() -> Vec<Item> {
+    FIXED
+        .iter()
+        .flat_map(|(group, rows)| std::iter::once(Item::Head(group.to_string())).chain(rows.iter().map(|(caps, what)| Item::Bind(caps.split('|').map(String::from).collect(), what.to_string()))))
+        .collect()
 }
 
 /// How the keys page is laid out for the current width.
@@ -252,6 +323,7 @@ impl Ui {
 
     pub fn reload_keys(&mut self) {
         self.keys = key_items(&std::fs::read_to_string(keys_path()).unwrap_or_default());
+        self.keys.extend(fixed_items());
         self.stale = true;
         self.body_stale = true;
     }
@@ -685,6 +757,21 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_keys_page_has_what_the_keys_file_cannot_say_and_every_built_in_binding_has_words() {
+        let items = fixed_items();
+        for want in ["Mouse and touchpad", "In the launcher", "In the player"] {
+            assert!(items.iter().any(|i| matches!(i, Item::Head(g) if g == want)), "{want}");
+        }
+        // every default binding of the compositor is described, not listed as a raw command
+        let c = include_str!("../../../src/keys.c");
+        let defaults = &c[c.find("KEYS_DEFAULT[]").unwrap()..c.find("static char *trim").unwrap()];
+        let text: String = defaults.lines().filter_map(|l| l.trim().strip_prefix('"')?.split_once("\\n\"").map(|(b, _)| format!("{}\n", b.split_whitespace().collect::<Vec<_>>().join(" ")))).collect();
+        assert!(text.lines().count() > 50, "read {} bindings", text.lines().count());
+        let raw: Vec<String> = key_items(&text).iter().filter_map(|i| match i { Item::Head(g) if g == "Other" => Some(g.clone()), _ => None }).collect();
+        assert!(raw.is_empty(), "a built-in binding has no description");
+    }
 
     #[test]
     fn bindings_are_grouped_and_folded() {
