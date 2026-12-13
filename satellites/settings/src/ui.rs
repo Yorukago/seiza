@@ -54,19 +54,35 @@ pub struct Page {
     pub cards: Vec<Card>,
 }
 
+/// A slider's value as it is written beside it: idle timers are kept in seconds but read as time.
+fn shown(id: &str, val: &str) -> String {
+    match val.parse::<u32>() {
+        _ if !id.starts_with("idle/") => val.to_string(),
+        Ok(0) => "never".into(),
+        Ok(s) if s % 60 == 0 => format!("{} min", s / 60),
+        Ok(s) => format!("{s}s"),
+        Err(_) => val.to_string(),
+    }
+}
+
 pub fn pages() -> Vec<Page> {
     let row = |id, label, hint, ctl, default| Row { id, label, hint, ctl, default };
     let tog = |id, label, hint, default| row(id, label, hint, Ctl::Toggle, default);
     let card = |title, rows| Card { title, rows };
     vec![
-        Page { name: "sky", blurb: "seiza reads a picture and borrows its colors. the stars and the camera live here too.", cards: vec![
+        Page { name: "look", blurb: "seiza reads a picture and borrows its colors. the sky behind everything lives here too.", cards: vec![
             card("colors", vec![
                 row("look/swatches", "the sky now", "the colors every program draws with", Ctl::Swatches, ""),
                 row("look/wallpaper", "colors from picture", "wallust reads it", Ctl::Path, ""),
                 row("look/random", "surprise me", "one from the same folder", Ctl::Button("random"), ""),
+                row("look/slideshow", "slideshow", "minutes between pictures from the same folder, 0 is off", Ctl::Slider(0.0, 1440.0, 5.0), "0"),
                 row("look/style", "palette style", "how boldly the picture colors the sky", Ctl::Choice(&["soft", "hard", "comp", "salient"]), "soft"),
                 row("look/apply", "borrow the colors", "restarts the bar, the sky and the widgets", Ctl::Button("apply"), ""),
                 tog("look/contrast_guard", "keep text readable", "swaps in cream text if a picture is too dim", "1"),
+            ]),
+            card("type and clock", vec![
+                row("look/clock", "clock", "24 hours or 12", Ctl::Choice(&["24", "12"]), "24"),
+                row("look/font", "font", "for every part of seiza; applies when this closes", Ctl::Path, "Maple Mono NF"),
             ]),
             card("background", vec![
                 row("sky/background", "background", "the night sky, or a notebook page that pans and zooms with your windows", Ctl::Choice(&["stars", "dots", "grid", "lines"]), "stars"),
@@ -74,74 +90,117 @@ pub fn pages() -> Vec<Page> {
                 row("sky/paper_color", "page color", "your own, like #1a1a2e; empty uses the page above", Ctl::Path, ""),
                 row("sky/spacing", "spacing", "between the dots or lines, in pixels", Ctl::Slider(16.0, 64.0, 2.0), "32"),
             ]),
-            card("night", vec![
+            card("night sky", vec![
                 row("sky/nebula", "painted sky", "how much cloud the night shows", Ctl::Slider(0.0, 1.0, 0.05), "0.4"),
                 tog("sky/shooting", "shooting stars", "now and then", "1"),
                 tog("sky/labels", "star names", "in the overview", "1"),
                 tog("sky/threads", "threads", "the lines joining stars in the overview", "1"),
             ]),
         ]},
-        Page { name: "windows", blurb: "the frame around every window.", cards: vec![
+        Page { name: "windows", blurb: "the frame around a window, and how windows and the camera move. a curve is x1,y1,x2,y2 like css cubic-bezier.", cards: vec![
             card("frame", vec![
                 row("frame/radius", "corner roundness", "in pixels", Ctl::Slider(0.0, 32.0, 1.0), "14"),
-                row("frame/screen", "screen corners", "round the display itself, 0 is off", Ctl::Slider(0.0, 48.0, 1.0), "22"),
                 row("frame/border", "frame thickness", "in pixels", Ctl::Slider(0.0, 8.0, 1.0), "2"),
                 row("frame/glow", "glow", "the bloom behind a window", Ctl::Choice(&["off", "soft", "bright"]), "soft"),
             ]),
-        ]},
-        Page { name: "bar", blurb: "what the bar says.", cards: vec![
-            card("time", vec![
-                row("look/clock", "clock", "24 hours or 12", Ctl::Choice(&["24", "12"]), "24"),
-                tog("bar/date", "date", "next to the clock", "1"),
+            card("tiling", vec![
+                tog("layout/tile", "tile every star", "super+t flips one star", "0"),
+                row("layout/max", "windows per star", "the rest wait outside a tiled star", Ctl::Slider(1.0, 8.0, 1.0), "3"),
+                row("layout/gap", "gap", "pixels between tiles and around them", Ctl::Slider(0.0, 64.0, 1.0), "10"),
+                row("layout/master", "first window", "its share of the width when others are beside it", Ctl::Slider(0.2, 0.8, 0.05), "0.55"),
             ]),
-            card("monitors", vec![
-                tog("bar/screens", "on every screen", "other monitors too; tray icons stay on the main one", "1"),
-            ]),
-            card("system", vec![
-                tog("bar/stats", "system stats", "cpu and ram", "1"),
-                tog("bar/volume", "volume", "the speaker level", "1"),
-                tog("bar/battery", "battery", "only where there is one", "1"),
-                tog("bar/net", "network", "network and bluetooth", "1"),
-            ]),
-            card("extras", vec![
-                tog("bar/dots", "star dots", "one per star; click to fly there", "1"),
-                tog("bar/media", "now playing", "click to play or pause", "1"),
-                tog("bar/quick", "quick buttons", "screenshot and microphone", "1"),
-                tog("bar/weather", "weather", "the temperature (asks wttr.in)", "0"),
-            ]),
-        ]},
-        Page { name: "cards", blurb: "what lives on the sky, and in the side panel.", cards: vec![
-            card("on the sky", vec![
-                tog("widgets/clock", "clock", "the time, and the moon's phase", "1"),
-                tog("widgets/calendar", "calendar", "this month", "1"),
-                tog("widgets/system", "system", "cpu, ram and temperature", "1"),
-                tog("widgets/media", "media", "what is playing, from any MPRIS player", "1"),
-                tog("widgets/weather", "weather", "from wttr.in; set weather.place in seiza.kdl", "0"),
-                tog("widgets/agenda", "agenda", "next events; set calendar.source in seiza.kdl", "0"),
-                tog("widgets/updates", "updates", "pacman and yay updates waiting; click the card to upgrade", "0"),
-                tog("widgets/voyager", "voyager 1", "how far it is from us now, worked out offline", "0"),
-            ]),
-            card("side panel", vec![
-                tog("panel/weather", "weather", "a card with the temperature (asks wttr.in)", "0"),
-                tog("panel/calendar", "calendar", "this month, today lit", "0"),
-            ]),
-        ]},
-        Page { name: "animation", blurb: "how the camera pans and how windows open and close. a curve is x1,y1,x2,y2 like css cubic-bezier.", cards: vec![
-            card("pan", vec![
+            card("camera pan", vec![
                 row("motion/preview", "the curve", "time goes across, progress goes up; a bump over the top edge is an overshoot", Ctl::Curve, ""),
                 row("motion/pan_secs", "pan duration", "how long a pan between altitudes takes", Ctl::Slider(0.1, 2.0, 0.05), "0.35"),
                 row("motion/easing", "easing", "how a pan settles", Ctl::Choice(&["drift", "glide", "float", "calm", "bounce"]), "drift"),
                 row("motion/curve", "custom curve", "four numbers, like 0.25,0.1,0.25,1; it wins over the easing above", Ctl::Path, ""),
                 tog("motion/reduce", "reduce motion", "pans become jumps", "0"),
             ]),
-            card("windows", vec![
+            card("open and close", vec![
                 row("motion/open_secs", "open duration", "seconds a window takes to open", Ctl::Slider(0.05, 2.0, 0.05), "0.3"),
                 row("motion/open_curve", "open curve", "bounce is expressiveFastSpatial", Ctl::Choice(&["emphasizedDecel", "expressiveFastSpatial", "expressiveSlowSpatial"]), "expressiveFastSpatial"),
                 row("motion/close_secs", "close duration", "seconds a window takes to close", Ctl::Slider(0.05, 2.0, 0.05), "0.2"),
                 row("motion/close_curve", "close curve", "how a closing window leaves", Ctl::Choice(&["emphasizedAccel", "menu_accel", "standardDecel"]), "emphasizedAccel"),
             ]),
         ]},
-        Page { name: "yoru", blurb: "how the launcher, the menus and the music player behave.", cards: vec![
+        Page { name: "bar", blurb: "the bar at the top and the panel at the side.", cards: vec![
+            card("what it shows", vec![
+                tog("bar/date", "date", "next to the clock", "1"),
+                tog("bar/autohide", "hide the bar", "until the pointer touches the top edge", "0"),
+                tog("bar/stats", "system stats", "cpu and ram", "1"),
+                tog("bar/volume", "volume", "the speaker level", "1"),
+                tog("bar/battery", "battery", "only where there is one", "1"),
+                tog("bar/net", "network", "network and bluetooth", "1"),
+                tog("bar/dots", "star dots", "one per star; click to fly there", "1"),
+                tog("bar/media", "now playing", "click to play or pause", "1"),
+                tog("bar/quick", "quick buttons", "screenshot and microphone", "1"),
+                tog("bar/weather", "weather", "the temperature (asks wttr.in)", "0"),
+            ]),
+            card("monitors", vec![
+                tog("bar/screens", "on every screen", "other monitors too; tray icons stay on the main one", "1"),
+            ]),
+            card("side panel", vec![
+                tog("panel/weather", "weather", "a card with the temperature (asks wttr.in)", "0"),
+                tog("panel/calendar", "calendar", "this month, today lit", "0"),
+                row("panel/corner", "hot corner", "rest the pointer there to open the panel", Ctl::Choice(&["top-right", "top-left", "bottom-right", "bottom-left", "off"]), "top-right"),
+                row("panel/dwell", "corner delay", "milliseconds the pointer rests there first", Ctl::Slider(0.0, 2000.0, 50.0), "150"),
+            ]),
+        ]},
+        Page { name: "widgets", blurb: "the cards that live on the sky.", cards: vec![
+            card("on the sky", vec![
+                tog("widgets/clock", "clock", "the time, and the moon's phase", "1"),
+                tog("widgets/calendar", "calendar", "this month", "1"),
+                tog("widgets/system", "system", "cpu, ram and temperature", "1"),
+                tog("widgets/media", "media", "what is playing, from any MPRIS player", "1"),
+                tog("widgets/weather", "weather", "from wttr.in; set the city below", "0"),
+                tog("widgets/agenda", "agenda", "next events; set the calendar below", "0"),
+                tog("widgets/updates", "updates", "pacman and yay updates waiting; click the card to upgrade", "0"),
+                tog("widgets/voyager", "voyager 1", "how far it is from us now, worked out offline", "0"),
+            ]),
+            card("weather", vec![
+                row("weather/place", "city", "like Lisbon; empty guesses from your address", Ctl::Path, ""),
+                row("weather/units", "units", "degrees C or F", Ctl::Choice(&["metric", "imperial"]), "metric"),
+            ]),
+            card("calendar", vec![
+                row("calendar/source", "calendar", "an .ics file, or a calendar's private link", Ctl::Path, ""),
+            ]),
+        ]},
+        Page { name: "screens", blurb: "the monitors: where they are and how they look.", cards: vec![
+            card("second screen", vec![
+                row("screen/side", "it sits on the", "which side of the main screen the other monitor is on", Ctl::Choice(&["left", "right"]), "right"),
+            ]),
+            card("screen corners", vec![
+                row("frame/screen", "screen corners", "round the display itself, 0 is off", Ctl::Slider(0.0, 48.0, 1.0), "22"),
+            ]),
+            card("night light", vec![
+                row("night/temp", "warmth", "kelvin at full warmth, like 3400; 0 is off", Ctl::Slider(0.0, 6500.0, 100.0), "0"),
+                row("night/from", "warms from", "as HH:MM", Ctl::Path, "20:00"),
+                row("night/to", "cools from", "as HH:MM", Ctl::Path, "07:00"),
+            ]),
+            card("when you are away", vec![
+                row("idle/dim", "dim the screen", "after this long without input", Ctl::Slider(0.0, 3600.0, 60.0), "0"),
+                row("idle/lock", "lock", "after this long without input", Ctl::Slider(0.0, 3600.0, 60.0), "0"),
+                row("idle/off", "screens off", "after this long without input", Ctl::Slider(0.0, 3600.0, 60.0), "0"),
+            ]),
+        ]},
+        Page { name: "input", blurb: "the touchpad, the mouse, the keyboard and the keys.", cards: vec![
+            card("pointer", vec![
+                tog("input/tap", "tap to click", "tap a touchpad to click", "1"),
+                tog("input/natural_scroll", "touchpad natural scrolling", "content follows the fingers", "0"),
+                tog("input/mouse_natural", "mouse natural scrolling", "reverse the mouse wheel too", "0"),
+                row("input/accel", "pointer speed", "-1 is slowest, 1 is fastest, 0 is the default", Ctl::Slider(-1.0, 1.0, 0.05), "0"),
+            ]),
+            card("keyboard", vec![
+                row("input/repeat_rate", "key repeat rate", "keys per second while a key is held", Ctl::Slider(1.0, 100.0, 1.0), "25"),
+                row("input/repeat_delay", "key repeat delay", "milliseconds before a held key repeats", Ctl::Slider(100.0, 2000.0, 50.0), "600"),
+                row("keyboard/layout", "layouts", "codes like pt,us; press enter to save, super+space switches", Ctl::Path, ""),
+            ]),
+            card("key bindings", vec![
+                row("keys/help", "show all bindings", "asks seiza to list them", Ctl::Button("show"), ""),
+                row("keys/reload", "reload keys", "after editing the file", Ctl::Button("reload"), ""),
+            ]),
+        ]},
+        Page { name: "apps", blurb: "Yoru, the launcher and the music player.", cards: vec![
             card("yoru", vec![
                 tog("yoru/lines", "Yoru's lines", "the little quips on the lock screen and launcher", "1"),
                 tog("yoru/confirm", "confirm power actions", "press twice to shut down or log out", "1"),
@@ -157,28 +216,6 @@ pub fn pages() -> Vec<Page> {
                 row("wonder/results", "search results", "how many songs a search lists", Ctl::Slider(3.0, 20.0, 1.0), "5"),
                 row("wonder/open_as", "opens as", "the whole window, or the small pill", Ctl::Choice(&["window", "pill"]), "window"),
                 row("wonder/cache_gb", "music cache", "gigabytes of songs kept for instant replays, the oldest go first", Ctl::Slider(1.0, 20.0, 1.0), "2"),
-            ]),
-        ]},
-        Page { name: "input", blurb: "the touchpad, the mouse, the keyboard and the screens.", cards: vec![
-            card("pointer", vec![
-                tog("input/tap", "tap to click", "tap a touchpad to click", "1"),
-                tog("input/natural_scroll", "touchpad natural scrolling", "content follows the fingers", "0"),
-                tog("input/mouse_natural", "mouse natural scrolling", "reverse the mouse wheel too", "0"),
-                row("input/accel", "pointer speed", "-1 is slowest, 1 is fastest, 0 is the default", Ctl::Slider(-1.0, 1.0, 0.05), "0"),
-            ]),
-            card("second screen", vec![
-                row("screen/side", "it sits on the", "which side of the main screen the other monitor is on", Ctl::Choice(&["left", "right"]), "right"),
-            ]),
-            card("keyboard", vec![
-                row("input/repeat_rate", "key repeat rate", "keys per second while a key is held", Ctl::Slider(1.0, 100.0, 1.0), "25"),
-                row("input/repeat_delay", "key repeat delay", "milliseconds before a held key repeats", Ctl::Slider(100.0, 2000.0, 50.0), "600"),
-                row("keyboard/layout", "layouts", "codes like pt,us; press enter to save, super+space switches", Ctl::Path, ""),
-            ]),
-        ]},
-        Page { name: "keys", blurb: "keys are written in ~/.config/seiza/seiza.kdl.", cards: vec![
-            card("bindings", vec![
-                row("keys/help", "show all bindings", "asks seiza to list them", Ctl::Button("show"), ""),
-                row("keys/reload", "reload keys", "after editing the file", Ctl::Button("reload"), ""),
             ]),
         ]},
         docs_page(),
@@ -392,7 +429,7 @@ fn layout(view: &[(String, Vec<&Row>)], t15: &mut Text, t13: &mut Text, thumb: b
         for (k, r) in rows.iter().enumerate() {
             let (under, rh, (w, h), lines) = shapes[i][k].clone();
             let ctl_box = if matches!(r.ctl, Ctl::Slider(..)) {
-                (x + INNER + 48.0, ry + 58.0, inner - 48.0, h)
+                (x + INNER + 62.0, ry + 58.0, inner - 62.0, h)
             } else if under {
                 (x + INNER, ry + 58.0, w, h)
             } else {
@@ -618,7 +655,14 @@ impl Ui {
                 let rc = ysh_rc();
                 std::fs::write(&rc, with_voice(&std::fs::read_to_string(&rc).unwrap_or_default(), &val))
             }
-            _ => config::set(file, key, &val),
+            _ => {
+                // the compositor reads these from seiza.kdl only, so there has to be one
+                let kdl = config::path("seiza.kdl");
+                if matches!(file, "layout" | "night" | "idle" | "panel" | "input" | "screen") && !kdl.exists() {
+                    let _ = std::fs::create_dir_all(kdl.parent().unwrap()).and_then(|_| std::fs::write(&kdl, ""));
+                }
+                config::set(file, key, &val)
+            }
         };
         self.msg = match saved {
             Ok(()) => "saved..".into(),
@@ -626,7 +670,9 @@ impl Ui {
         };
         let restart: &[&'static str] = match file {
             "sky" => &["seiza-starfield"],
-            "widgets" => &["seiza-widgets"],
+            "widgets" | "calendar" => &["seiza-widgets"],
+            "weather" => &["seiza-bar", "seiza-widgets"],
+            "look" if key == "font" => &["seiza-bar", "seiza-widgets", "seiza-starfield", "seiza-osd", "seiza-notify", "seiza-polkit"],
             "bar" => &["seiza-bar"],
             "look" if matches!(key, "clock" | "contrast_guard") => &["seiza-bar", "seiza-widgets", "seiza-starfield", "seiza-osd"],
             _ => &[],
@@ -647,7 +693,7 @@ impl Ui {
                     Effect::None
                 }
             },
-            "motion" | "frame" | "input" | "screen" => Effect::ReloadConfig,
+            "motion" | "frame" | "input" | "screen" | "layout" | "night" | "idle" | "panel" => Effect::ReloadConfig,
             "keys" if key == "help" => Effect::Run("seiza help"),
             "keys" => Effect::ReloadConfig,
             "look" if key == "apply" => Effect::ApplyColors,
@@ -661,6 +707,7 @@ impl Ui {
         let (cx, _, cw, _) = p.ctl_box;
         let t = ((bx - cx) / cw).clamp(0.0, 1.0);
         let v = ((min + (max - min) * t) / step).round() * step;
+        let v = if p.id == "night/temp" && v > 0.0 { v.max(1000.0) } else { v }; // below 1000 K the compositor clamps to it
         self.set(p.id, if step.fract() == 0.0 { format!("{v}") } else { format!("{v:.2}") })
     }
 
@@ -948,7 +995,7 @@ impl Ui {
             Ctl::Slider(min, max, _) => {
                 let t = ((val.parse::<f32>().unwrap_or(min) - min) / (max - min)).clamp(0.0, 1.0);
                 let my = cy + ch / 2.0;
-                self.t13.draw(cv, r.row.0 + INNER, my + 5.0, &val, rgba(p.text, 0.7));
+                self.t13.draw(cv, r.row.0 + INNER, my + 5.0, &shown(r.id, &val), rgba(p.text, 0.7));
                 cv.round_rect(cx, my - 2.0, cw, 4.0, 2.0, rgba(p.text, 0.12));
                 cv.round_rect(cx, my - 2.0, (cw * t).max(4.0), 4.0, 2.0, rgba(p.star, 0.9));
                 let kx = cx + cw * t;
@@ -988,7 +1035,7 @@ impl Ui {
                 cv.round_rect(cx, cy, cw, ch, ch / 2.0, rgba(if focused { p.star } else { p.text }, if focused { 0.7 } else { 0.15 }));
                 cv.round_rect(cx + 1.0, cy + 1.0, cw - 2.0, ch - 2.0, ch / 2.0 - 1.0, rgba(p.sky, 1.0));
                 let hint = val.is_empty() && !focused;
-                let shown = if hint { (match r.id { "look/wallpaper" => "~/pictures/sky.jpg", "sky/paper_color" => "#1a1a2e", "keyboard/layout" => "us", "motion/curve" => "0.25,0.1,0.25,1", _ => "kitty" }).to_string() } else { val.clone() };
+                let shown = if hint { (match r.id { "look/wallpaper" => "~/pictures/sky.jpg", "sky/paper_color" => "#1a1a2e", "keyboard/layout" => "us", "motion/curve" => "0.25,0.1,0.25,1", "weather/place" => "Lisbon", "calendar/source" => "https://.../basic.ics", "launcher/terminal" => "kitty", _ => "" }).to_string() } else { val.clone() };
                 // keep the tail of a long path in view
                 let tail: String = shown.chars().rev().scan(0.0, |acc, c| { *acc += self.t13.glyph(c).0.advance_width; (*acc < cw - 36.0).then_some(c) }).collect::<Vec<_>>().into_iter().rev().collect();
                 let end = self.t13.draw(cv, cx + 18.0, cy + ch / 2.0 + 5.0, &tail, rgba(p.text, if hint { 0.3 } else { 1.0 }));
@@ -1029,9 +1076,12 @@ impl Ui {
     fn control_at(&mut self, id: &str) -> Rect {
         self.fit(1920.0, 1080.0);
         let (ox, oy) = self.origin(1920.0, 1080.0);
-        let lay = self.lay();
-        let p = lay.rows.iter().find(|p| p.id == id).unwrap_or_else(|| panic!("{id} is not on this page"));
-        let (x, y, w, h) = p.ctl_box;
+        let at = |ui: &mut Ui| ui.lay().rows.iter().find(|p| p.id == id).unwrap_or_else(|| panic!("{id} is not on this page")).ctl_box;
+        let (_, y, _, h) = at(self);
+        if y + h > self.body_h() {
+            self.scroll_by((y + h - self.body_h()) / UNIT + 1.0); // as a person would, to reach it
+        }
+        let (x, y, w, h) = at(self);
         (ox + PAD + x, oy + TOP + y, w, h)
     }
 }
@@ -1062,11 +1112,83 @@ mod tests {
 
     const SCREEN: (f32, f32) = (1920.0, 1080.0);
 
+    fn go_to(ui: &mut Ui, name: &str) {
+        let i = ui.pages.iter().position(|p| p.name == name).unwrap_or_else(|| panic!("no {name} page"));
+        ui.go(i);
+    }
+
+    #[test]
+    fn every_option_has_a_control() {
+        let ids: Vec<&str> = pages().iter().flat_map(|p| p.cards.iter().flat_map(|c| &c.rows)).map(|r| r.id).collect();
+        let missing: Vec<String> = seiza_common::conf::OPTS
+            .iter()
+            .map(|o| format!("{}/{}", o.section, o.key))
+            .filter(|id| !ids.contains(&id.as_str()) && !ids.contains(&id.replace("window/", "frame/").as_str()))
+            .collect();
+        assert!(missing.is_empty(), "options with no control in settings: {missing:?}");
+    }
+
+    #[test]
+    fn idle_timers_read_as_time_and_file_values_survive() {
+        assert_eq!(shown("idle/lock", "0"), "never");
+        assert_eq!(shown("idle/lock", "900"), "15 min");
+        assert_eq!(shown("idle/dim", "90"), "90s");
+        assert_eq!(shown("input/repeat_rate", "25"), "25");
+        with_config(|| {
+            std::fs::create_dir_all(config::path("seiza.kdl").parent().unwrap()).unwrap();
+            std::fs::write(config::path("seiza.kdl"), "idle {\n    off 86400\n}\n").unwrap();
+            let mut ui = Ui::new();
+            assert_eq!(ui.values["idle/off"], "86400", "past the slider's end, and kept");
+            for half in ["2", "2:", "", "20:0", "\"quoted", "https://x.test/a.ics?k=1"] {
+                ui.set("night/from", half.into());
+                assert_eq!(config::get("night", "from").as_deref(), Some(half), "a half-typed value must not break the file");
+                assert_eq!(config::get("idle", "off").as_deref(), Some("86400"));
+            }
+        });
+    }
+
+    #[test]
+    fn without_a_seiza_kdl_the_compositors_settings_still_reach_it() {
+        with_config(|| {
+            let mut ui = Ui::new();
+            ui.set("idle/lock", "300".into());
+            let kdl = std::fs::read_to_string(config::path("seiza.kdl")).expect("the compositor reads these from seiza.kdl only");
+            assert!(kdl.contains("lock 300"), "{kdl}");
+        });
+    }
+
+    #[test]
+    fn a_little_warmth_is_not_the_deepest_red_and_the_font_reaches_every_program() {
+        with_config(|| {
+            let mut ui = Ui::new();
+            go_to(&mut ui, "screens");
+            let (w, h) = SCREEN;
+            let (cx, cy, cw, ch) = ui.control_at("night/temp");
+            ui.press(cx + cw * 0.05, cy + ch / 2.0, w, h, false);
+            assert_eq!(ui.values["night/temp"], "1000", "the compositor reads anything from 1 to 999 as 1000");
+            ui.press(cx, cy + ch / 2.0, w, h, false);
+            assert_eq!(ui.values["night/temp"], "0", "off stays reachable");
+            ui.set("look/font", "x".into());
+            for p in ["seiza-notify", "seiza-polkit"] {
+                assert!(ui.restart.contains(&p), "{p}");
+            }
+        });
+    }
+
+    #[test]
+    fn pages_are_grouped_by_subject() {
+        let all = pages();
+        let names: Vec<&str> = all.iter().map(|p| p.name).collect();
+        assert_eq!(names, ["look", "windows", "bar", "widgets", "screens", "input", "apps", "documentation"]);
+        let apps: Vec<&str> = all[6].cards.iter().map(|c| c.title).collect();
+        assert_eq!(apps, ["yoru", "launcher", "wonder"]);
+    }
+
     #[test]
     fn a_flipped_toggle_owes_frames_until_its_knob_has_arrived() {
         with_config(|| {
             let mut ui = Ui::new();
-            ui.go(4); // the animation page
+            go_to(&mut ui, "windows");
             let (w, h) = SCREEN;
             let (cx, cy, cw, ch) = ui.control_at("motion/reduce");
             ui.press(cx + cw / 2.0, cy + ch / 2.0, w, h, false);
@@ -1083,7 +1205,7 @@ mod tests {
     fn clicking_controls_saves_to_the_files_the_programs_read() {
         with_config(|| {
             let mut ui = Ui::new();
-            ui.go(4); // the animation page
+            go_to(&mut ui, "windows");
             assert_eq!(ui.values["motion/easing"], "drift");
             let (w, h) = SCREEN;
             // the easing choice: click inside its second segment
@@ -1101,7 +1223,7 @@ mod tests {
             ui.release();
             assert_eq!(config::get("motion", "pan_secs").as_deref(), Some("2.00"));
             // the widgets toggles rewrite the whole file, and ask for a restart
-            ui.go(3);
+            go_to(&mut ui, "widgets");
             let (cx, cy, cw, ch) = ui.control_at("widgets/calendar"); // calendar off
             ui.press(cx + cw / 2.0, cy + ch / 2.0, w, h, false);
             assert_eq!(std::fs::read_to_string(config::path("widgets")).unwrap(), "clock\nsystem\nmedia\n");
@@ -1121,7 +1243,7 @@ mod tests {
             assert_eq!(ui.values["bar/date"], "0", "off in the file shows as off");
             assert!(matches!(ui.set("frame/radius", "20".into()), Effect::ReloadConfig));
             assert_eq!(config::get("frame", "radius").as_deref(), Some("20"));
-            ui.go(1);
+            go_to(&mut ui, "windows");
             let (w, h) = SCREEN;
             let (cx, cy, cw, ch) = ui.control_at("frame/radius");
             ui.press(cx + cw, cy + ch / 2.0, w, h, false);
@@ -1135,7 +1257,7 @@ mod tests {
     fn dragging_a_slider_follows_the_pointer_even_outside_it() {
         with_config(|| {
             let mut ui = Ui::new();
-            ui.go(1);
+            go_to(&mut ui, "windows");
             let (w, h) = SCREEN;
             let (cx, cy, cw, ch) = ui.control_at("frame/radius");
             ui.press(cx, cy + ch / 2.0, w, h, false);
@@ -1249,7 +1371,7 @@ mod tests {
             let slider = row("sky/nebula");
             assert!(slider.ctl_box.1 > slider.row.1 + 50.0, "a slider is under its words");
             assert!(row("look/style").ctl_box.1 > row("look/style").row.1 + 50.0, "four segments do not fit beside the words");
-            assert!(lay.cards.len() == 3 && lay.total > 0.0);
+            assert!(lay.cards.len() == 4 && lay.total > 0.0);
         });
     }
 }

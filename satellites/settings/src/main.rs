@@ -133,6 +133,12 @@ impl Settings {
             Keysym::Down if !typing => self.ui.scroll_by(1.0),
             Keysym::Page_Up if !typing => self.ui.scroll_by(-6.0),
             Keysym::Page_Down if !typing => self.ui.scroll_by(6.0),
+            Keysym::v | Keysym::V if typing && self.chord => {
+                match Command::new("wl-paste").arg("--no-newline").output() {
+                    Ok(o) => self.ui.type_text(String::from_utf8_lossy(&o.stdout).lines().next().unwrap_or("")),
+                    Err(_) => self.ui.msg = "pasting needs wl-clipboard".into(),
+                }
+            }
             _ => match event.utf8.as_deref() {
                 Some(s) if !self.chord && !s.chars().any(char::is_control) => self.ui.type_text(s),
                 _ => return,

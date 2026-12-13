@@ -24,7 +24,7 @@ pub fn parse_weather(out: &str) -> Option<Weather> {
 
 /// One fetch from wttr.in; `place` empty lets it guess from the address. None offline.
 pub fn fetch_weather(place: &str, imperial: bool) -> Option<Weather> {
-    let place: String = place.trim().chars().map(|c| if c.is_ascii_alphanumeric() || "-_,.".contains(c) { c.to_string() } else if c == ' ' { "+".into() } else { format!("%{:02X}", c as u32 & 0xFF) }).collect();
+    let place = seiza_common::config::url_place(place);
     let url = format!("https://wttr.in/{place}?{}&format={}", if imperial { "u" } else { "m" }, "%25t%7C%25C%7C%25l%7C%25h%7C%25w");
     let out = Command::new("curl").args(["-sf", "-m", "10", &url]).output().ok()?;
     parse_weather(&String::from_utf8_lossy(&out.stdout))

@@ -59,8 +59,8 @@ rebuilds, installs and restarts them.
 - you can resize windows using meta + right click
 - you can move windows using meta + left click
 
-- to move the camera, unfocus from the current window (if any), left click and drag
-- to zoom in/out, unfocus from the current window (if any), scroll up/down
+- to move the camera, hold meta and left click and drag on empty sky
+- to zoom in/out, hold meta and scroll up/down
 
 More keybinds on seiza-help!!
 
