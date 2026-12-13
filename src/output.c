@@ -164,8 +164,56 @@ void output_request_state(struct wl_listener *listener, void *data) {
 	struct tinywl_output *output = wl_container_of(listener, output, request_state);
 	const struct wlr_output_event_request_state *event = data;
 	wlr_output_commit_state(output->wlr_output, event->state);
+	arrange_outputs(output->server);
 	place_corners(output);
 	relayout_all(output->server); /* a new size moves the screen centre and what is clipped */
+}
+
+static bool g_screen_left; /* seiza.kdl screen.side: the extra monitors sit left of the primary */
+
+/* Lines the monitors up in a row, the primary at one end. Not while locked: the lock surfaces do not move, so
+ * lock_unlock does it afterwards. The pointer stays on the monitor it was on. */
+void arrange_outputs(struct tinywl_server *server) {
+	if (!server->cursor) { /* starting up, or shutting down with the scene gone */
+		return;
+	}
+	if (server->locked) {
+		if (server->lock_bg) {
+			struct wlr_box all = {0};
+			wlr_output_layout_get_box(server->output_layout, NULL, &all);
+			wlr_scene_rect_set_size(server->lock_bg, all.width, all.height);
+			wlr_scene_node_set_position(&server->lock_bg->node, all.x, all.y);
+		}
+		return;
+	}
+	struct tinywl_output *o, *under = output_at(server, server->cursor->x, server->cursor->y);
+	struct wlr_box before = {0}, after;
+	if (under) {
+		output_box(under, &before);
+	}
+	int x = 0;
+	for (struct wl_list *l = g_screen_left ? server->outputs.prev : server->outputs.next; l != &server->outputs;
+			l = g_screen_left ? l->prev : l->next) {
+		o = wl_container_of(l, o, link);
+		int w, h;
+		wlr_output_effective_resolution(o->wlr_output, &w, &h);
+		wlr_output_layout_add(server->output_layout, o->wlr_output, x, 0);
+		x += w;
+	}
+	if (under) {
+		output_box(under, &after);
+		wlr_cursor_move(server->cursor, NULL, after.x - before.x, after.y - before.y);
+	}
+	layers_arrange(server);
+	wl_list_for_each(o, &server->outputs, link) {
+		place_corners(o);
+	}
+}
+
+void screen_cfg_load(struct tinywl_server *server) {
+	char *kdl = cfg_kdl(server, "screen");
+	g_screen_left = kdl && strstr(kdl, "side=left");
+	arrange_outputs(server);
 }
 
 static struct camera g_last_cam; /* where the last monitor looked when it went away (suspend: the panel unplugs for a moment) */
@@ -227,7 +275,16 @@ void output_destroy(struct wl_listener *listener, void *data) {
 
 	struct seiza_layer *sl, *tmp;
 	wl_list_for_each_safe(sl, tmp, &output->server->layer_surfaces, link) {
-		if (sl->surf->output == output->wlr_output) {
+		if (sl->surf->output != output->wlr_output) {
+			continue;
+		}
+		struct tinywl_output *other, *to = NULL;
+		wl_list_for_each(other, &output->server->outputs, link) {
+			to = !to && other != output ? other : to;
+		}
+		if (to && is_popup(sl->surf)) {
+			sl->surf->output = to->wlr_output; /* these live as long as the session: closing would end them */
+		} else {
 			wlr_layer_surface_v1_destroy(sl->surf); /* the client sees "closed" */
 		}
 	}
@@ -269,6 +326,7 @@ void output_destroy(struct wl_listener *listener, void *data) {
 	wl_list_for_each(um, &server->unmanaged, link) {
 		um->home = um->home == output ? to : um->home;
 	}
+	arrange_outputs(server);
 	relayout_all(server);
 	g_lost_all_outputs = wl_list_empty(&output->server->outputs);
 	free(output);
@@ -276,20 +334,35 @@ void output_destroy(struct wl_listener *listener, void *data) {
 
 bool g_env_ready; /* WAYLAND_DISPLAY is set: programs started now can reach us */
 
-/* A monitor other than the primary one: the starfield from autostart only covers the primary, so start another
- * for this one, told which it is. It exits when the monitor goes. */
-void start_starfield(struct tinywl_server *server, struct tinywl_output *output) {
-	if (output->link.prev == &server->outputs) {
-		return;
-	}
-	for (const char *c = output->wlr_output->name; *c; c++) {
-		if (!isalnum((unsigned char)*c) && *c != '-' && *c != '_') {
-			return;
+/* The starfield and the bar from autostart only cover the primary monitor. Wherever one of them is running there,
+ * every other monitor gets its own, told which it is; it exits when the monitor goes. */
+void spawn_companions(struct tinywl_server *server, const char *only) {
+	const char *progs[] = {"seiza-starfield", "seiza-bar"};
+	struct tinywl_output *o;
+	for (int i = 0; i < 2; i++) {
+		if (only && strcmp(only, progs[i])) {
+			continue; /* the other one's copies may be on their way: asking again would double them */
+		}
+		size_t len = strlen(progs[i]);
+		bool primary_has = false;
+		struct seiza_layer *sl;
+		wl_list_for_each(sl, &server->layer_surfaces, link) {
+			primary_has |= sl->surf->namespace && !strcmp(sl->surf->namespace, progs[i]);
+		}
+		wl_list_for_each(o, &server->outputs, link) {
+			const char *name = o->wlr_output->name;
+			bool has = !primary_has || o == primary_output(server) || strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != strlen(name);
+			wl_list_for_each(sl, &server->layer_surfaces, link) {
+				const char *ns = sl->surf->namespace;
+				has |= sl->surf->output == o->wlr_output && ns && !strncmp(ns, progs[i], len) && ns[len] == '@';
+			}
+			if (!has) {
+				char cmd[200];
+				snprintf(cmd, sizeof(cmd), "%s --on %s", progs[i], name);
+				op_spawn(server, cmd);
+			}
 		}
 	}
-	char cmd[200];
-	snprintf(cmd, sizeof(cmd), "seiza-starfield --on %s", output->wlr_output->name);
-	op_spawn(server, cmd);
 }
 
 void server_new_output(struct wl_listener *listener, void *data) {
@@ -354,11 +427,12 @@ void server_new_output(struct wl_listener *listener, void *data) {
 		wlr_output);
 	struct wlr_scene_output *scene_output = wlr_scene_output_create(server->scene, wlr_output);
 	wlr_scene_output_layout_add_output(server->scene_layout, l_output, scene_output);
-	place_corners(output);
+	arrange_outputs(server);
+	place_corners(output); /* also while locked, when arrange_outputs does nothing */
 	output_init_camera(server, output);
 	relayout_all(server);
 	if (g_env_ready) {
-		start_starfield(server, output);
+		spawn_companions(server, NULL); /* NULL: both */
 	}
 	if (g_lost_all_outputs && g_env_ready) { /* e.g. after suspend the panel reappears: the satellites exited when it went */
 		g_lost_all_outputs = false;

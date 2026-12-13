@@ -221,6 +221,7 @@ void corner_motion(struct tinywl_server *server) {
 void process_cursor_motion(struct tinywl_server *server, uint32_t time) {
 	idle_activity(server);
 	corner_motion(server);
+	popups_follow(server);
 	if (server->locked) { /* the pointer belongs to the lock surface */
 		struct wlr_session_lock_surface_v1 *ls = NULL;
 		if (server->lock && !wl_list_empty(&server->lock->surfaces)) {

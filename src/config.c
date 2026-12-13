@@ -341,6 +341,7 @@ int op_reload_config(void *ud) {
 	struct tinywl_server *server = ud;
 	keyboard_cfg_load(server);
 	input_cfg_load(server);
+	screen_cfg_load(server);
 	keys_load(server);
 	rules_load(server);
 	tile_load(server);

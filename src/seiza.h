@@ -404,6 +404,8 @@ void xdg_toplevel_map(struct wl_listener *listener, void *data);
 void layer_focus(struct tinywl_server *server, struct wlr_surface *surface);
 void set_chrome(struct tinywl_output *o, bool top, bool bottom); /* show or hide this output's bar (layer Top) and widgets (layer Bottom) */
 void layers_arrange(struct tinywl_server *server);
+bool is_popup(const struct wlr_layer_surface_v1 *ls);
+void popups_follow(struct tinywl_server *server);
 void layer_commit(struct wl_listener *listener, void *data);
 void layer_map(struct wl_listener *listener, void *data);
 void layer_unmap(struct wl_listener *listener, void *data);
@@ -471,6 +473,8 @@ extern float BORDER_FOCUSED[4], BORDER_IDLE[4], GLOW_FOCUSED[4];
 #define BORDER_W FRAME.border
 
 void place_corners(struct tinywl_output *output);
+void arrange_outputs(struct tinywl_server *server);
+void screen_cfg_load(struct tinywl_server *server);
 void op_spawn(void *ud, const char *cmdline);
 void rules_load(struct tinywl_server *server);
 void tile_load(struct tinywl_server *server);
@@ -522,7 +526,7 @@ struct wlr_buffer *corner_make(int r, bool flip_x, bool flip_y);
 void output_frame(struct wl_listener *listener, void *data);
 void output_request_state(struct wl_listener *listener, void *data);
 void output_destroy(struct wl_listener *listener, void *data);
-void start_starfield(struct tinywl_server *server, struct tinywl_output *output);
+void spawn_companions(struct tinywl_server *server, const char *only);
 void server_new_output(struct wl_listener *listener, void *data);
 
 bool open_step(struct tinywl_server *server);

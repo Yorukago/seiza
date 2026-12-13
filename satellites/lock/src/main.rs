@@ -123,6 +123,8 @@ struct Lock {
     pool: SlotPool,
     conn: Connection,
     session_lock: Option<SessionLock>,
+    compositor: CompositorState,
+    covered: Vec<wl_output::WlOutput>, // the monitor of each entry of `surfaces`, in the same order
     surfaces: Vec<(SessionLockSurface, (u32, u32))>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     password: String,
@@ -253,9 +255,25 @@ impl OutputHandler for Lock {
     fn output_state(&mut self) -> &mut OutputState {
         &mut self.output_state
     }
-    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    /// A monitor plugged in while locked gets the lock screen too.
+    fn new_output(&mut self, _: &Connection, qh: &QueueHandle<Self>, output: wl_output::WlOutput) {
+        if let Some(lock) = &self.session_lock
+            && !self.covered.contains(&output)
+        {
+            let surface = lock.create_lock_surface(self.compositor.create_surface(qh), &output, qh);
+            self.surfaces.push((surface, (0, 0))); // sized by its `configure`
+            self.covered.push(output);
+        }
+    }
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
+        if let Some(i) = self.covered.iter().position(|o| *o == output) {
+            self.covered.remove(i);
+            drop(self.surfaces.remove(i));
+            // the frame callback may have been asked of the surface that just went
+            self.frame_pending = false;
+        }
+    }
 }
 
 impl SeatHandler for Lock {
@@ -379,6 +397,8 @@ fn main() {
         frame_pending: false,
         last_draw: std::time::Instant::now(),
         user: current_user(),
+        compositor,
+        covered: vec![],
         ui: Ui::new(),
         exit: false,
         #[cfg(debug_assertions)]
@@ -388,7 +408,8 @@ fn main() {
 
     let lock = lock_state.lock(&qh).expect("the compositor has no ext-session-lock");
     // Keep the surfaces: dropping one destroys it. They get their size in `configure`.
-    let pending: Vec<SessionLockSurface> = app.output_state.outputs().map(|o| lock.create_lock_surface(compositor.create_surface(&qh), &o, &qh)).collect();
+    app.covered = app.output_state.outputs().collect();
+    let pending: Vec<SessionLockSurface> = app.covered.iter().map(|o| lock.create_lock_surface(app.compositor.create_surface(&qh), o, &qh)).collect();
     app.session_lock = Some(lock);
     app.surfaces = pending.into_iter().map(|s| (s, (0, 0))).collect();
 

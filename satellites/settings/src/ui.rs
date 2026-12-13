@@ -94,6 +94,9 @@ pub fn pages() -> Vec<Page> {
                 row("look/clock", "clock", "24 hours or 12", Ctl::Choice(&["24", "12"]), "24"),
                 tog("bar/date", "date", "next to the clock", "1"),
             ]),
+            card("monitors", vec![
+                tog("bar/screens", "on every screen", "other monitors too; tray icons stay on the main one", "1"),
+            ]),
             card("system", vec![
                 tog("bar/stats", "system stats", "cpu and ram", "1"),
                 tog("bar/volume", "volume", "the speaker level", "1"),
@@ -156,12 +159,15 @@ pub fn pages() -> Vec<Page> {
                 row("wonder/cache_gb", "music cache", "gigabytes of songs kept for instant replays, the oldest go first", Ctl::Slider(1.0, 20.0, 1.0), "2"),
             ]),
         ]},
-        Page { name: "input", blurb: "the touchpad, the mouse and the keyboard.", cards: vec![
+        Page { name: "input", blurb: "the touchpad, the mouse, the keyboard and the screens.", cards: vec![
             card("pointer", vec![
                 tog("input/tap", "tap to click", "tap a touchpad to click", "1"),
                 tog("input/natural_scroll", "touchpad natural scrolling", "content follows the fingers", "0"),
                 tog("input/mouse_natural", "mouse natural scrolling", "reverse the mouse wheel too", "0"),
                 row("input/accel", "pointer speed", "-1 is slowest, 1 is fastest, 0 is the default", Ctl::Slider(-1.0, 1.0, 0.05), "0"),
+            ]),
+            card("second screen", vec![
+                row("screen/side", "it sits on the", "which side of the main screen the other monitor is on", Ctl::Choice(&["left", "right"]), "right"),
             ]),
             card("keyboard", vec![
                 row("input/repeat_rate", "key repeat rate", "keys per second while a key is held", Ctl::Slider(1.0, 100.0, 1.0), "25"),
@@ -641,7 +647,7 @@ impl Ui {
                     Effect::None
                 }
             },
-            "motion" | "frame" | "input" => Effect::ReloadConfig,
+            "motion" | "frame" | "input" | "screen" => Effect::ReloadConfig,
             "keys" if key == "help" => Effect::Run("seiza help"),
             "keys" => Effect::ReloadConfig,
             "look" if key == "apply" => Effect::ApplyColors,

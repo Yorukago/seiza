@@ -82,7 +82,8 @@ it works, its daily drivable, some things like screensharing on vesktop/discord 
 
 its missing a polkit agent (written, but untested and not merged yet) and a better screenshare picker...
 
-i was planning to make it have support for multiple monitors, PLEASE DONT USE ANOTHER MONITOR WHILE TRYING SEIZA!!! 
+multiple monitors work! each one gets its own camera, sky and bar, and you can pick which side the second one is on
+in settings > input (tested with a laptop and a tv, left or right only for now)
 
 i was also planning to have a "hyprland" mode, where windows instead of cascading, they'd behave like hyprland - tiled and gliding~
 
@@ -94,8 +95,6 @@ maybe a XDG autostart - where apps would autostart based on the star on which co
 
 
 ## Warnings
-
-again as i said, seiza isnt tested on multiple monitors, so it could misbehave or act nicely (highly doubt.....)
 
 sometimes when suspending my laptop sometimes seiza just stops wanting to exist (honestly same), some AMD laptops need panel self-refresh off
 to resume

@@ -70,6 +70,7 @@ pub fn bezier(c: [f32; 4], p: f32) -> f32 {
 pub const SECTIONS: &[(&str, &str)] = &[
     ("keyboard", "the keyboard layout"),
     ("input", "touchpad, mouse and key repeat"),
+    ("screen", "where the other monitors are"),
     ("look", "colors and the clock"),
     ("window", "the frame around every window"),
     ("bar", "what the bar says"),
@@ -94,6 +95,7 @@ pub const OPTS: &[Opt] = &[
     o("input", "accel", Num(-1.0, 1.0), "0", "pointer speed from -1 (slowest) to 1 (fastest); 0 is libinput's own default"),
     o("input", "repeat_rate", Num(1.0, 100.0), "25", "keys per second while a key is held"),
     o("input", "repeat_delay", Num(100.0, 2000.0), "600", "milliseconds before a held key starts repeating"),
+    o("screen", "side", Pick(&["left", "right"]), "right", "which side of the main screen another monitor is on"),
     o("look", "wallpaper", Text, "", "picture the palette is borrowed from (wallust reads it)"),
     o("look", "slideshow", Num(0.0, 1440.0), "0", "minutes between pictures: the next one in the wallpaper's folder recolors the sky; 0 is off"),
     o("look", "font", Text, "Maple Mono NF", "font family for every satellite; one fontconfig does not know falls back to the system sans"),
@@ -103,6 +105,7 @@ pub const OPTS: &[Opt] = &[
     o("window", "radius", Num(0.0, 32.0), "14", "corner roundness, in pixels"),
     o("window", "border", Num(0.0, 8.0), "2", "frame thickness, in pixels"),
     o("window", "glow", Pick(&["off", "soft", "bright"]), "soft", "the bloom behind a window"),
+    o("bar", "screens", Flag, "on", "a bar on every monitor, not only the main one; tray icons stay on the main one"),
     o("bar", "date", Flag, "on", "the date next to the clock"),
     o("bar", "stats", Flag, "on", "cpu and ram"),
     o("bar", "volume", Flag, "on", "the speaker level"),

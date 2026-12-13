@@ -727,6 +727,7 @@ int main(int argc, char *argv[]) {
 	persist_startup(&server);
 	keyboard_cfg_load(&server);
 	input_cfg_load(&server);
+	screen_cfg_load(&server);
 	keys_load(&server);
 	rules_load(&server);
 	tile_load(&server);
@@ -865,10 +866,6 @@ int main(int argc, char *argv[]) {
 	setenv("XDG_CURRENT_DESKTOP", "seiza", true);
 	setenv("XDG_SESSION_TYPE", "wayland", true);
 	g_env_ready = true;
-	struct tinywl_output *mon;
-	wl_list_for_each(mon, &server.outputs, link) { /* monitors that were there from the start */
-		start_starfield(&server, mon);
-	}
 	if (real_session && fork() == 0) {
 		execlp("dbus-update-activation-environment", "dbus-update-activation-environment", "--systemd",
 			"WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", (void *)NULL);
@@ -943,6 +940,7 @@ int main(int argc, char *argv[]) {
 	wlr_scene_node_destroy(&server.scene->tree.node);
 	wlr_xcursor_manager_destroy(server.cursor_mgr);
 	wlr_cursor_destroy(server.cursor);
+	server.cursor = NULL; /* output_destroy, run below, must not arrange what is gone */
 	wlr_allocator_destroy(server.allocator);
 	wlr_renderer_destroy(server.renderer);
 	wlr_backend_destroy(server.backend);
