@@ -1,7 +1,8 @@
 //! seiza-panel: a side panel with volume and brightness sliders, Wi-Fi / Bluetooth / microphone toggles
 //! and the notifications seiza-notify has shown. Opens from the top-right hot corner (`panel` in
 //! seiza.kdl) or Super+d; running it again closes it, `seiza-panel open` only opens. Esc, or the pointer
-//! leaving it, closes it. `seiza-panel --dump out.ppm [month]` draws one frame.
+//! leaving it, closes it. Right-click the Wi-Fi or Bluetooth tile for its list: networks (click a locked one and
+//! type the password in its row) or devices. `seiza-panel --dump out.ppm [month|wifi|bt]` draws one frame.
 //! shortcut: the toggles and sliders are read once on open and after each click (wpctl, nmcli, bluetoothctl,
 //! brightnessctl are run synchronously), so a change made elsewhere while it is open shows next time.
 use std::process::Command;
@@ -37,10 +38,12 @@ use smithay_client_toolkit::{
 
 const W: u32 = 360;
 const BTN_LEFT: u32 = 0x110;
+const BTN_RIGHT: u32 = 0x111;
 const PAD: f32 = 20.0;
 const TRACK_X: f32 = 64.0;
 const TRACK_W: f32 = W as f32 - 64.0 - 56.0;
 const NOTE_H: f32 = 56.0;
+const NET_H: f32 = 46.0;
 
 fn sh(cmd: &str, args: &[&str]) -> Option<String> {
     let out = Command::new(cmd).args(args).output().ok()?;
@@ -94,6 +97,122 @@ fn run(cmd: &str, args: &[&str]) {
 fn parse_volume(s: &str) -> Option<(f32, bool)> {
     Some((s.split_whitespace().nth(1)?.parse().ok()?, s.contains("[MUTED]")))
 }
+
+/// One Wi-Fi network as `nmcli` lists it.
+#[derive(Clone, PartialEq, Debug)]
+struct Net {
+    ssid: String,
+    signal: u8,
+    secured: bool,
+    active: bool,
+    saved: bool, // a connection with this name exists, so it needs no password
+}
+
+/// Splits a line of `nmcli -t` output on its colons; a colon inside a value comes escaped as `\:`.
+fn split_terse(line: &str) -> Vec<String> {
+    let (mut out, mut cur, mut esc) = (vec![], String::new(), false);
+    for c in line.chars() {
+        match (esc, c) {
+            (false, '\\') => esc = true,
+            (false, ':') => out.push(std::mem::take(&mut cur)),
+            _ => {
+                cur.push(c);
+                esc = false;
+            }
+        }
+    }
+    out.push(cur);
+    out
+}
+
+/// `list` is `nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY dev wifi list`, `saved` is `nmcli -t -f NAME,TYPE con show`.
+/// One row per name (the strongest access point), the connected one first, then by signal.
+/// shortcut: "saved" means a Wi-Fi connection named like the SSID, which is what NetworkManager calls it unless
+/// the user renamed it; a renamed one just asks for the password again (not yet possible here).
+fn parse_wifi(list: &str, saved: &str) -> Vec<Net> {
+    let saved: Vec<String> = saved.lines().map(split_terse).filter(|f| f.get(1).is_some_and(|t| t == "802-11-wireless" || t == "wifi")).map(|f| f[0].clone()).collect();
+    let mut nets: Vec<Net> = vec![];
+    for f in list.lines().map(split_terse) {
+        let [in_use, ssid, signal, sec] = &f[..] else { continue };
+        if ssid.is_empty() {
+            continue; // a hidden network
+        }
+        let n = Net { ssid: ssid.clone(), signal: signal.parse().unwrap_or(0), secured: !sec.is_empty() && sec != "--", active: in_use == "*", saved: saved.contains(ssid) };
+        match nets.iter_mut().find(|o| o.ssid == n.ssid) {
+            Some(o) => {
+                o.signal = o.signal.max(n.signal);
+                o.active |= n.active;
+            }
+            None => nets.push(n),
+        }
+    }
+    nets.sort_by_key(|n| (!n.active, std::cmp::Reverse(n.signal)));
+    nets
+}
+
+fn read_nets() -> Vec<Net> {
+    let list = sh("nmcli", &["-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list"]).unwrap_or_default();
+    parse_wifi(&list, &sh("nmcli", &["-t", "-f", "NAME,TYPE", "con", "show"]).unwrap_or_default())
+}
+
+/// One Bluetooth device BlueZ knows about or has just discovered.
+#[derive(Clone, PartialEq, Debug)]
+struct Dev {
+    mac: String,
+    name: String,
+    paired: bool,
+    connected: bool,
+}
+
+/// `all`, `paired` and `connected` are `bluetoothctl devices [Paired|Connected]`. Connected first, then paired, then by
+/// name; a device that only has its address for a name is noise and is left out.
+fn parse_bt(all: &str, paired: &str, connected: &str) -> Vec<Dev> {
+    let row = |l: &str| {
+        let (mac, name) = l.strip_prefix("Device ")?.split_once(' ')?;
+        (mac.len() == 17 && mac.chars().all(|c| c.is_ascii_hexdigit() || c == ':')).then(|| (mac.to_string(), name.to_string()))
+    };
+    let macs = |s: &str| s.lines().filter_map(row).map(|d| d.0).collect::<Vec<_>>();
+    let (paired, connected) = (macs(paired), macs(connected));
+    let mut devs: Vec<Dev> = all
+        .lines()
+        .filter_map(row)
+        .filter(|(mac, name)| *name != mac.replace(':', "-"))
+        .map(|(mac, name)| Dev { paired: paired.contains(&mac), connected: connected.contains(&mac), mac, name })
+        .collect();
+    devs.sort_by_key(|d| (!d.connected, !d.paired, d.name.to_lowercase()));
+    devs
+}
+
+fn read_bt() -> Vec<Dev> {
+    let list = |kind: &[&str]| sh("bluetoothctl", &[&["devices"], kind].concat()).unwrap_or_default();
+    parse_bt(&list(&[]), &list(&["Paired"]), &list(&["Connected"]))
+}
+
+/// What is open in place of the notifications: right-click the Wi-Fi or the Bluetooth tile.
+#[derive(Clone, PartialEq, Debug)]
+enum List {
+    Wifi(Vec<Net>),
+    Bt(Vec<Dev>),
+}
+
+/// Starts a command without waiting: joining a network or pairing takes seconds. `input` goes to its stdin, so a
+/// password never shows in the process list.
+fn start(cmd: &str, args: &[&str], input: Option<&str>) -> Option<std::process::Child> {
+    use std::process::Stdio;
+    let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
+    let mut child = Command::new(cmd).args(args).stdin(stdin).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()?;
+    if let (Some(text), Some(mut pipe)) = (input, child.stdin.take()) {
+        let _ = std::io::Write::write_all(&mut pipe, format!("{text}\n").as_bytes());
+    }
+    Some(child)
+}
+
+/// Joins a new locked network; the script forgets the half-made profile when it fails, so it is not listed as saved,
+/// and does so even if the panel is closed meanwhile.
+const JOIN: &str = r#"nmcli --wait 30 --ask dev wifi connect "$1" || { nmcli con delete id "$1"; exit 1; }"#;
+/// Pairs a device that was never seen before, then connects it.
+/// shortcut: only devices that pair without a code; one that shows a PIN needs `bluetoothctl` in a terminal.
+const PAIR: &str = r#"bluetoothctl --agent NoInputNoOutput --timeout 20 pair "$1" && bluetoothctl trust "$1" && bluetoothctl --timeout 15 connect "$1""#;
 
 #[derive(Clone, PartialEq, Debug)]
 struct Note {
@@ -221,6 +340,9 @@ struct State {
     hidden: Vec<String>, // tile ids the user hid in edit mode
     edit: bool,
     month: bool, // the calendar shows the whole month, not this week
+    list: Option<List>,
+    ask: Option<(String, String)>, // the network a password is being typed for, and the password so far
+    status: &'static str,          // what the list is doing, or what went wrong
 }
 
 impl State {
@@ -244,6 +366,9 @@ impl State {
             hidden: seiza_common::config::get("panel", "hidden").unwrap_or_default().split(',').filter(|t| !t.is_empty()).map(String::from).collect(),
             edit: false,
             month: false,
+            list: None,
+            ask: None,
+            status: "",
         }
     }
 
@@ -308,6 +433,9 @@ enum Hit {
     Clear,
     Edit,
     Month,
+    Row(usize),
+    Scan,
+    Back,
 }
 
 type Rect = (f32, f32, f32, f32);
@@ -366,6 +494,91 @@ fn plate(cv: &mut Canvas, (x, y, w, h): Rect, r: f32) {
     cv.round_rect(x, y, w, h, r, rgba(p.text, 0.09));
     cv.round_rect(x + 1.0, y + 1.0, w - 2.0, h - 2.0, r - 1.0, rgba(p.panel, 1.0));
     cv.round_rect(x + 1.0, y + 1.0, w - 2.0, h - 2.0, r - 1.0, rgba(p.text, 0.045));
+}
+
+/// A line of the Wi-Fi or Bluetooth list.
+struct Row {
+    name: String,
+    note: &'static str,
+    gold: bool,          // connected
+    faint: bool,         // not usable without something more
+    signal: Option<u8>,  // Wi-Fi: draws the four bars
+}
+
+fn rows(st: &State, list: &List) -> Vec<Row> {
+    match list {
+        List::Wifi(nets) => nets
+            .iter()
+            .map(|n| match &st.ask {
+                // a dot for each character typed, and never more than fit
+                Some((ssid, typed)) if *ssid == n.ssid => Row { name: format!("{}_", "\u{2022}".repeat(typed.chars().count().min(24))), note: "enter", gold: true, faint: false, signal: Some(n.signal) },
+                _ => Row {
+                    name: n.ssid.clone(),
+                    note: if n.active { "connected" } else if n.saved { "saved" } else if n.secured { "locked" } else { "open" },
+                    gold: n.active,
+                    faint: n.secured && !n.saved && !n.active,
+                    signal: Some(n.signal),
+                },
+            })
+            .collect(),
+        List::Bt(devs) => devs
+            .iter()
+            .map(|d| Row { name: d.name.clone(), note: if d.connected { "connected" } else if d.paired { "paired" } else { "new" }, gold: d.connected, faint: !d.paired && !d.connected, signal: None })
+            .collect(),
+    }
+}
+
+/// The list, drawn in place of the notifications and the weather card.
+fn draw_list(cv: &mut Canvas, (mid, small): (&mut Text, &mut Text), st: &State, list: &List, (mut y, h): (f32, f32), hover: Option<Hit>, hits: &mut Vec<(Rect, Hit)>) {
+    let p = palette();
+    let (ink, dim, gold): (Rgba, Rgba, Rgba) = (rgba(p.text, 1.0), rgba(p.text, 0.55), rgba(p.star, 1.0));
+    let wf = W as f32;
+    let (title, on, empty, off) = match list {
+        List::Wifi(_) => ("wi-fi", st.wifi, "no networks found, try scan", "wi-fi is off"),
+        List::Bt(_) => ("bluetooth", st.bt, "no devices yet, try scan", "bluetooth is off"),
+    };
+    mid.draw(cv, PAD, y + 14.0, title, dim);
+    for (label, w, hit, right) in [("back", 54.0, Hit::Back, wf - PAD - 54.0), ("scan", 54.0, Hit::Scan, wf - PAD - 54.0 - 62.0)] {
+        let r = (right, y - 2.0, w, 24.0);
+        kit::pill_button(cv, small, r, label, hover == Some(hit));
+        hits.push((r, hit));
+    }
+    y += 32.0;
+    if !st.status.is_empty() {
+        small.draw(cv, PAD, y + 8.0, st.status, gold);
+        y += 22.0;
+    }
+    let rows = rows(st, list);
+    if rows.is_empty() {
+        plate(cv, (PAD, y, wf - 2.0 * PAD, 56.0), 16.0);
+        small.draw(cv, PAD + 18.0, y + 33.0, if on { empty } else { off }, dim);
+        return;
+    }
+    let room = ((h - 16.0 - y) / NET_H).floor().max(1.0) as usize;
+    for (i, row) in rows.iter().enumerate().take(room) {
+        let r = (PAD, y, wf - 2.0 * PAD, NET_H - 8.0);
+        plate(cv, r, 14.0);
+        if hover == Some(Hit::Row(i)) {
+            cv.round_rect(r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0, 13.0, rgba(p.star, 0.14));
+        }
+        let mut left = PAD + 16.0;
+        if let Some(signal) = row.signal {
+            for b in 0..4 { // as many bars lit as the signal is strong
+                let bh = 5.0 + 3.0 * b as f32;
+                cv.round_rect(PAD + 14.0 + 6.0 * b as f32, y + 26.0 - bh, 4.0, bh, 1.5, rgba(p.text, if signal as usize * 4 > b * 100 + 10 { 0.9 } else { 0.18 }));
+            }
+            left = PAD + 46.0;
+        }
+        let nw = small.width(row.note);
+        small.draw(cv, wf - PAD - 14.0 - nw, y + 23.0, row.note, if row.gold { gold } else { dim });
+        let name = clip(mid, &row.name, wf - PAD - 14.0 - nw - 12.0 - left);
+        mid.draw(cv, left, y + 23.0, &name, if row.faint { dim } else { ink });
+        hits.push((r, Hit::Row(i)));
+        y += NET_H;
+    }
+    if rows.len() > room {
+        small.draw(cv, PAD, y + 8.0, &format!("+{} more", rows.len() - room), dim);
+    }
 }
 
 fn render(st: &State, h: u32, hover: Option<Hit>, fonts: &mut Fonts) -> (Canvas, Vec<(Rect, Hit)>) {
@@ -478,6 +691,11 @@ fn render(st: &State, h: u32, hover: Option<Hit>, fonts: &mut Fonts) -> (Canvas,
             hits.push(((cx - pitch / 2.0, y - 2.0, pitch, 74.0), Hit::Tile(i)));
         }
         y += 70.0 + 14.0;
+    }
+
+    if let Some(list) = &st.list {
+        draw_list(&mut cv, (mid, small), st, list, (y, h as f32), hover, &mut hits);
+        return (cv, hits);
     }
 
     // notifications: what seiza-notify has shown, newest first
@@ -596,6 +814,7 @@ struct Panel {
     hits: Vec<(Rect, Hit)>,
     hover: Option<Hit>,
     drag: Option<Hit>,
+    job: Option<(std::process::Child, &'static str)>, // the list's slow command, and what to say if it fails
     fonts: Fonts,
     anim: kit::Anim,
     shown: f32,             // the visibility last drawn
@@ -615,7 +834,19 @@ impl Panel {
         }
         let (e, moving, done) = self.anim.visibility();
         self.exit |= done;
-        if self.exit || !(self.dirty || moving || e != self.shown) {
+        if let Some((child, failed)) = &mut self.job
+            && let Ok(Some(end)) = child.try_wait()
+        {
+            self.st.status = if end.success() { "" } else { failed };
+            self.job = None;
+            self.st.list = match self.st.list {
+                Some(List::Wifi(_)) => Some(List::Wifi(read_nets())),
+                Some(List::Bt(_)) => Some(List::Bt(read_bt())),
+                None => None,
+            };
+            self.dirty = true;
+        }
+        if self.exit || !(self.dirty || moving || e != self.shown || self.job.is_some()) {
             return;
         }
         if self.dirty || self.content.is_none() {
@@ -646,6 +877,76 @@ impl Panel {
         self.dirty = true;
     }
 
+    /// Run something slow for the open list; `draw` reads the list again when it is done.
+    fn work(&mut self, status: &'static str, failed: &'static str, child: Option<std::process::Child>) {
+        self.st.status = status;
+        self.job = child.map(|c| (c, failed));
+        if self.job.is_none() {
+            self.st.status = failed;
+        }
+        self.dirty = true;
+    }
+
+    /// Look for networks or devices; the list is read again when the look is over.
+    fn scan(&mut self) {
+        if self.job.is_some() {
+            return;
+        }
+        let child = match self.st.list {
+            Some(List::Wifi(_)) => start("nmcli", &["dev", "wifi", "list", "--rescan", "yes"], None),
+            Some(List::Bt(_)) => start("bluetoothctl", &["--timeout", "8", "scan", "on"], None),
+            None => return,
+        };
+        self.work("looking around..", "", child);
+    }
+
+    /// Row `i` of the open list was clicked.
+    fn pick(&mut self, i: usize) {
+        match self.st.list.clone() {
+            Some(List::Wifi(nets)) => {
+                let Some(n) = nets.get(i) else { return };
+                self.st.ask = None;
+                if n.secured && !n.saved && !n.active {
+                    self.st.ask = Some((n.ssid.clone(), String::new()));
+                    self.st.status = "type the password, escape to cancel";
+                    self.dirty = true;
+                } else if self.job.is_none() {
+                    let args: &[&str] = if n.active { &["con", "down", "id"] } else if n.saved { &["con", "up", "id"] } else { &["dev", "wifi", "connect"] };
+                    let child = start("nmcli", &[args, &[&n.ssid]].concat(), None);
+                    self.work(if n.active { "disconnecting.." } else { "connecting.." }, "that did not work", child);
+                }
+            }
+            Some(List::Bt(devs)) => {
+                let Some(d) = devs.get(i).filter(|_| self.job.is_none()) else { return };
+                let child = if d.connected {
+                    start("bluetoothctl", &["disconnect", &d.mac], None)
+                } else if d.paired {
+                    start("bluetoothctl", &["--timeout", "15", "connect", &d.mac], None)
+                } else {
+                    start("sh", &["-c", PAIR, "sh", &d.mac], None)
+                };
+                self.work(if d.connected { "disconnecting.." } else { "connecting.." }, "that did not work, scan and try again", child);
+            }
+            None => {}
+        }
+    }
+
+    /// A key while a password is being typed.
+    fn type_key(&mut self, event: &KeyEvent) {
+        let Some((ssid, typed)) = &mut self.st.ask else { return };
+        match event.keysym {
+            Keysym::Escape => (self.st.ask, self.st.status) = (None, ""),
+            Keysym::BackSpace => drop(typed.pop()),
+            Keysym::Return | Keysym::KP_Enter if !typed.is_empty() && self.job.is_none() => {
+                let child = start("sh", &["-c", JOIN, "sh", ssid], Some(typed));
+                self.st.ask = None;
+                self.work("joining..", "could not join: wrong password?", child);
+            }
+            _ => typed.extend(event.utf8.iter().flat_map(|s| s.chars()).filter(|c| !c.is_control())),
+        }
+        self.dirty = true;
+    }
+
     fn press(&mut self, hit: Option<Hit>, x: f32) {
         match hit {
             Some(Hit::Power) => {
@@ -667,6 +968,12 @@ impl Panel {
                 } else if self.st.toggle(i) {
                     self.close();
                 }
+                self.dirty = true;
+            }
+            Some(Hit::Row(i)) => self.pick(i),
+            Some(Hit::Scan) => self.scan(),
+            Some(Hit::Back) => {
+                (self.st.list, self.st.ask, self.st.status) = (None, None, "");
                 self.dirty = true;
             }
             Some(Hit::Edit) => {
@@ -745,8 +1052,11 @@ impl SeatHandler for Panel {
 impl KeyboardHandler for Panel {
     fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32, _: &[u32], _: &[Keysym]) {}
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32) {}
-    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
-        if event.keysym == Keysym::Escape {
+    fn press_key(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
+        if self.st.ask.is_some() {
+            self.type_key(&event);
+            self.draw(qh);
+        } else if event.keysym == Keysym::Escape {
             self.close();
         }
     }
@@ -765,7 +1075,7 @@ impl PointerHandler for Panel {
             let hit = find(&self.hits, x, y);
             match e.kind {
                 PointerEventKind::Enter { .. } => self.entered = true,
-                PointerEventKind::Leave { .. } if self.entered && self.drag.is_none() => self.close(),
+                PointerEventKind::Leave { .. } if self.entered && self.drag.is_none() && self.st.ask.is_none() => self.close(),
                 PointerEventKind::Motion { .. } => {
                     if let Some(d) = self.drag {
                         self.slide(d, x);
@@ -775,6 +1085,17 @@ impl PointerHandler for Panel {
                     }
                 }
                 PointerEventKind::Press { button: BTN_LEFT, .. } => self.press(hit, x),
+                PointerEventKind::Press { button: BTN_RIGHT, .. } if matches!(hit, Some(Hit::Tile(0 | 1))) && !self.st.edit => {
+                    let wifi = hit == Some(Hit::Tile(0));
+                    let open = matches!((&self.st.list, wifi), (Some(List::Wifi(_)), true) | (Some(List::Bt(_)), false));
+                    (self.st.list, self.st.ask, self.st.status) = (None, None, "");
+                    self.job = None; // a running one finishes by itself
+                    if !open {
+                        self.st.list = Some(if wifi { List::Wifi(read_nets()) } else { List::Bt(read_bt()) });
+                        self.scan();
+                    }
+                    self.dirty = true;
+                }
                 PointerEventKind::Release { button: BTN_LEFT, .. } => self.drag = None,
                 _ => {}
             }
@@ -831,6 +1152,13 @@ fn main() {
             hidden: vec![],
             edit: false,
             month: args.get(2).map(String::as_str) == Some("month"),
+            list: match args.get(2).map(String::as_str) {
+                Some("wifi") => Some(List::Wifi(parse_wifi("*:Moon Cafe:81:WPA2\nno:Moon Cafe:60:WPA2\nno::50:WPA2\nno:Home 5G:72:WPA2\nno:Library\\: Guest:44:\nno:Neighbour:23:WPA2\n", "Home 5G:802-11-wireless\nMoon Cafe:802-11-wireless\nWired:802-3-ethernet\n"))),
+                Some("bt") => Some(List::Bt(parse_bt("Device AA:BB:CC:DD:EE:01 Headphones\nDevice AA:BB:CC:DD:EE:02 Keyboard\nDevice AA:BB:CC:DD:EE:03 Living room TV\n", "Device AA:BB:CC:DD:EE:01 Headphones\nDevice AA:BB:CC:DD:EE:02 Keyboard\n", "Device AA:BB:CC:DD:EE:01 Headphones\n"))),
+                _ => None,
+            },
+            ask: None,
+            status: "",
         };
         let (cv, _) = render(&st, 960, None, &mut Fonts::new());
         let mut ppm = format!("P6 {} {} 255\n", cv.w, cv.h).into_bytes();
@@ -875,6 +1203,7 @@ fn main() {
         hits: vec![],
         hover: None,
         drag: None,
+        job: None,
         fonts: Fonts::new(),
         anim: Default::default(),
         shown: -1.0,
@@ -929,6 +1258,25 @@ mod tests {
     }
 
     #[test]
+    fn wifi_rows_merge_access_points_and_know_what_needs_a_password() {
+        let list = "no:Cafe:40:WPA2\n*:Cafe:70:WPA2\nno::90:WPA2\nno:Library\\: Guest:55:\nno:Far:20:WPA2\nno:Home:80:WPA1 WPA2\n";
+        let nets = parse_wifi(list, "Home:802-11-wireless\nCafe:802-3-ethernet\n");
+        let names: Vec<&str> = nets.iter().map(|n| n.ssid.as_str()).collect();
+        assert_eq!(names, ["Cafe", "Home", "Library: Guest", "Far"], "connected first, then by signal; no hidden network");
+        assert!(nets[0].active && nets[0].signal == 70 && !nets[0].saved, "an ethernet profile named Cafe is not a saved Wi-Fi network");
+        assert!(nets[1].saved && nets[1].secured);
+        assert!(!nets[2].secured, "empty security is an open network");
+    }
+
+    #[test]
+    fn bluetooth_rows_drop_nameless_devices_and_put_connected_first() {
+        let all = "Device AA:BB:CC:DD:EE:03 zed\nDevice AA:BB:CC:DD:EE:02 AA-BB-CC-DD-EE-02\nDevice AA:BB:CC:DD:EE:01 Ear Buds\nDevice nope x\n[CHG] noise\n";
+        let devs = parse_bt(all, "Device AA:BB:CC:DD:EE:01 Ear Buds\n", "Device AA:BB:CC:DD:EE:01 Ear Buds\n");
+        assert_eq!(devs.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["Ear Buds", "zed"]);
+        assert!(devs[0].paired && devs[0].connected && !devs[1].paired);
+    }
+
+    #[test]
     fn slider_maps_the_track_and_clamps() {
         assert_eq!(along(0.0), 0.0);
         assert_eq!(along(1000.0), 1.0);
@@ -937,7 +1285,7 @@ mod tests {
 
     #[test]
     fn hidden_tiles_leave_the_grid_until_editing() {
-        let mut st = State { vol: 0.5, muted: false, bright: None, wifi: false, bt: false, mic_on: true, notes: vec![], now: 0, weather: String::new(), cal: None, hidden: vec!["rec".into()], edit: false, month: false };
+        let mut st = State { vol: 0.5, muted: false, bright: None, wifi: false, bt: false, mic_on: true, notes: vec![], now: 0, weather: String::new(), cal: None, hidden: vec!["rec".into()], edit: false, month: false, list: None, ask: None, status: "" };
         assert_eq!(st.shown().len(), TILES.len() - 1);
         st.edit = true;
         assert_eq!(st.shown().len(), TILES.len());
@@ -946,12 +1294,19 @@ mod tests {
 
     #[test]
     fn clicks_land_on_the_right_control() {
-        let st = State { vol: 0.5, muted: false, bright: Some(0.5), wifi: false, bt: false, mic_on: true, notes: parse_notes("1\ta\ts\tb"), now: 5, weather: String::new(), cal: None, hidden: vec!["rec".into()], edit: false, month: false };
+        let st = State { vol: 0.5, muted: false, bright: Some(0.5), wifi: false, bt: false, mic_on: true, notes: parse_notes("1\ta\ts\tb"), now: 5, weather: String::new(), cal: None, hidden: vec!["rec".into()], edit: false, month: false, list: None, ask: None, status: "" };
         let (_, hits) = render(&st, 960, None, &mut Fonts::new());
         let at = |h: Hit| hits.iter().find(|(_, x)| *x == h).map(|(r, _)| (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0)).unwrap();
         for h in [Hit::Power, Hit::Mute, Hit::Volume, Hit::Brightness, Hit::Tile(0), Hit::Tile(2), Hit::Tile(3), Hit::Clear, Hit::Edit] {
             let (x, y) = at(h);
             assert_eq!(find(&hits, x, y), Some(h));
         }
+        let wifi = State { list: Some(List::Wifi(parse_wifi("*:A:80:WPA2\nno:B:50:\n", ""))), ..st };
+        let (_, hits) = render(&wifi, 960, None, &mut Fonts::new());
+        for h in [Hit::Row(0), Hit::Row(1), Hit::Scan, Hit::Back] {
+            let r = hits.iter().find(|(_, x)| *x == h).unwrap_or_else(|| panic!("{h:?} missing")).0;
+            assert_eq!(find(&hits, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0), Some(h));
+        }
+        assert!(!hits.iter().any(|(_, h)| *h == Hit::Clear), "the notifications give way to the list");
     }
 }
