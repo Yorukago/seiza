@@ -80,7 +80,7 @@ More keybinds on seiza-help!!
 
 it works, its daily drivable, some things like screensharing on vesktop/discord might not work (as of 26th nov 2026)
 
-its missing a polkit agent (written, but untested and not merged yet) and a better screenshare picker...
+it has its own polkit agent now, but its still missing a better screenshare picker...
 
 multiple monitors work! each one gets its own camera, sky and bar, and you can pick which side the second one is on
 in settings > input (tested with a laptop and a tv, left or right only for now)
