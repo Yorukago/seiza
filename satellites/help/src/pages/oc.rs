@@ -258,9 +258,10 @@ fn is_prose(key: &str, value: &str) -> bool {
 }
 
 /// One character's placard at (x, y), `w` wide: portrait arch, long text, short facts, then tags.
-/// Returns its height; on a canvas with no rows it only measures.
+/// The facts start no higher than `level` below `y`, so partners' facts line up.
+/// Returns (height, where the long text ended); on a canvas with no rows it only measures.
 #[allow(clippy::too_many_arguments)]
-fn placard(c: &mut Canvas, f: &mut Fonts, art: &Path, card: &Card, x: f32, y: f32, w: f32, named: bool) -> f32 {
+fn placard(c: &mut Canvas, f: &mut Fonts, art: &Path, card: &Card, x: f32, y: f32, w: f32, named: bool, level: f32) -> (f32, f32) {
     let p = palette();
     let col = hue(&card.name);
     let (left, room, mid) = (x + PAD, w - PAD * 2.0, x + w / 2.0);
@@ -300,6 +301,8 @@ fn placard(c: &mut Canvas, f: &mut Fonts, art: &Path, card: &Card, x: f32, y: f3
         }
     }
 
+    let prose_end = cy - y;
+    cy = cy.max(y + level);
     let facts: Vec<_> = card.rows.iter().filter(|(k, v)| k != "afflatus" && !is_tags(k) && !is_prose(k, v)).collect();
     if !facts.is_empty() {
         c.round_rect(left, cy + 12.0, room, 1.0, 0.0, rgba(p.glow, 0.3));
@@ -326,7 +329,7 @@ fn placard(c: &mut Canvas, f: &mut Fonts, art: &Path, card: &Card, x: f32, y: f3
         };
         cy += tags(c, f, left, cy, room, list, col);
     }
-    cy + PAD - y
+    (cy + PAD - y, prose_end)
 }
 
 impl Page for Oc {
@@ -379,23 +382,24 @@ impl Page for Oc {
         let cw = (w - GAP * (cols - 1) as f32) / cols as f32;
         let named = cols == 1; // side by side, the names in the sky already sit over their placards
         let mut none = Canvas { w: cv.w, h: 0, px: vec![] };
-        let heights: Vec<f32> = self.cards.iter().map(|card| placard(&mut none, f, &art, card, 0.0, 0.0, cw, named)).collect();
+        let ends: Vec<f32> = self.cards.iter().map(|card| placard(&mut none, f, &art, card, 0.0, 0.0, cw, named, 0.0).1).collect();
 
-        // placards go in rows, each row as tall as its longest, so partners start and end level
+        // placards go in rows: facts level with the longest text, and each row as tall as its tallest
         let mut spots = vec![];
         let mut y = SKY_H + GAP;
-        for row in heights.chunks(cols) {
-            let h = row.iter().cloned().fold(0.0, f32::max);
-            spots.extend((0..row.len()).map(|i| (i as f32 * (cw + GAP), y, h)));
+        for (row, ends) in self.cards.chunks(cols).zip(ends.chunks(cols)) {
+            let level = ends.iter().cloned().fold(0.0, f32::max);
+            let h = row.iter().map(|card| placard(&mut none, f, &art, card, 0.0, 0.0, cw, named, level).0).fold(0.0, f32::max);
+            spots.extend((0..row.len()).map(|i| (i as f32 * (cw + GAP), y, h, level)));
             y += h + GAP;
         }
         let height = (y - GAP).ceil();
         let mut c = Canvas { w: cv.w, h: height as usize, px: vec![0; cv.w * height as usize] };
         sky(&mut c, f, &art, &self.cards);
-        for (card, (x, y, h)) in self.cards.iter().zip(spots) {
+        for (card, (x, y, h, level)) in self.cards.iter().zip(spots) {
             c.round_rect(x, y, cw, h, 16.0, rgba(p.glow, 0.3));
             c.round_rect(x + 1.0, y + 1.0, cw - 2.0, h - 2.0, 15.0, rgba(p.panel, 1.0));
-            placard(&mut c, f, &art, card, x, y, cw, named);
+            placard(&mut c, f, &art, card, x, y, cw, named, level);
         }
         cv.over(&c, 0, -(scroll as i32));
         height
@@ -440,6 +444,19 @@ mod tests {
         let green = |c: &Canvas| c.px.iter().filter(|&&p| p == 0xFF00_FF00).count();
         assert_eq!(green(&before), 0);
         assert!(green(&after) > 1000, "scaled up to fill the frame: {}", green(&after));
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn partners_facts_line_up_however_long_their_lore_is() {
+        let path = temp("level");
+        std::fs::write(&path, "[A]\nlore: short\nmedium: x\nlikes: tea\n[A]\nlore:\n  one\n\n  two\n\n  three\nmedium: x\nlikes: tea\n").unwrap();
+        let (cv, h) = draw(&mut Oc::at(path.clone()), 1420, 1200);
+        let right = (1420 - GAP as usize) / 2 + GAP as usize;
+        let row = |y: usize, x: usize| cv.px[y * 1420 + x..y * 1420 + x + 600].to_vec();
+        for y in h as usize - 110..h as usize {
+            assert_eq!(row(y, 20), row(y, right + 20), "row {y}");
+        }
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
