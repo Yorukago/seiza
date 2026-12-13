@@ -6,3 +6,6 @@ edition = "2024"
 [dependencies]
 seiza-common = { path = "../common" }
 smithay-client-toolkit = "0.21.1"
+
+[dev-dependencies]
+png = "0.18"

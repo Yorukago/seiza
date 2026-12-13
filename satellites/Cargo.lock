@@ -3193,6 +3193,7 @@ dependencies = [
 name = "seiza-help"
 version = "0.1.0"
 dependencies = [
+ "png",
  "seiza-common",
  "smithay-client-toolkit 0.21.1",
 ]
