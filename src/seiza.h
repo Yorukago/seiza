@@ -246,6 +246,7 @@ struct tinywl_toplevel {
 	bool x_attached;                       /* map/unmap/commit are listened to on the X11 window's surface */
 	struct wl_listener associate, dissociate, request_configure, request_activate; /* X11 only */
 	struct wlr_scene_tree *scene_tree;
+	struct wlr_scene_node *own_surfaces; /* xdg only: the window itself inside scene_tree, without its popups */
 	double wx, wy; /* SEIZA: window origin in world coordinates */
 	struct star *star; /* SEIZA: the workspace this window belongs to */
 	struct tinywl_output *home; /* SEIZA: the output it is drawn on (NULL while no output exists) */

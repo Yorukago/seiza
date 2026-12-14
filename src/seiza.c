@@ -398,7 +398,9 @@ void layout_toplevel(struct tinywl_toplevel *tl) {
 	/* shortcut: an X11 window cannot be cropped, so it goes while any of it would show on another monitor; upgrade if X11 programs need to straddle the seam. */
 	wlr_scene_node_set_enabled(&tl->scene_tree->node, shown && inside && !(tl->xsurface && hits_other_output(tl->home, &win)));
 	if (!tl->xsurface) {
-		wlr_scene_subsurface_tree_set_clip(&tl->scene_tree->node, &crop); /* cuts off a CSD shadow margin, and what is past the output */
+		/* Cuts off a CSD shadow margin, and what is past the output. Not on scene_tree: popups hang off
+		 * it too, and the clip would cut the menus. */
+		wlr_scene_subsurface_tree_set_clip(tl->own_surfaces, &crop);
 	}
 	wlr_scene_node_set_position(&tl->scene_tree->node, px, py); /* the clip only crops: the geometry's corner stays at the node */
 	tl->view = (struct fview){{ob.x - px, ob.y - py, ob.width, ob.height}, near_other};
