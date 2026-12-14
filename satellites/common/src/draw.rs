@@ -535,6 +535,24 @@ impl Canvas {
         self.rect(cx - r * 0.8, cy + r * 0.05, cx + r * 0.8, cy + r * 0.95, c);
     }
 
+    /// A gear: a ring with eight teeth.
+    pub fn icon_gear(&mut self, cx: f32, cy: f32, r: f32, c: Rgba) {
+        self.ring(cx, cy, r * 0.72, r * 0.3, c, |_| false);
+        for i in 0..8 {
+            let (s, k) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+            self.seg((cx + k * r * 0.65, cy + s * r * 0.65), (cx + k * r, cy + s * r), r * 0.28, c);
+        }
+    }
+
+    /// A key, lying flat.
+    pub fn icon_key(&mut self, cx: f32, cy: f32, r: f32, c: Rgba) {
+        let t = (r * 0.2).max(1.6);
+        self.ring(cx - r * 0.5, cy, r * 0.5, t, c, |_| false);
+        self.seg((cx, cy), (cx + r, cy), t, c);
+        self.seg((cx + r * 0.55, cy), (cx + r * 0.55, cy + r * 0.45), t, c);
+        self.seg((cx + r * 0.95, cy), (cx + r * 0.95, cy + r * 0.45), t, c);
+    }
+
     /// A circular arrow.
     pub fn icon_restart(&mut self, cx: f32, cy: f32, r: f32, c: Rgba) {
         let t = (r * 0.2).max(1.6);

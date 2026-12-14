@@ -461,13 +461,17 @@ fn along(x: f32) -> f32 {
 
 /// (id, label). The first `SWITCHES` are switches; the rest run `ACTIONS` (same order).
 const SWITCHES: usize = 4;
-const TILES: [(&str, &str); 9] = [("wifi", "Wi-Fi"), ("bt", "Bluetooth"), ("mic", "Mic"), ("quiet", "quiet"), ("shot", "screenshot"), ("rec", "record"), ("clip", "clipboard"), ("sky", "overview"), ("reload", "reload")];
-const ACTIONS: [(&str, &[&str]); 5] = [
+const TILES: [(&str, &str); 13] = [("wifi", "Wi-Fi"), ("bt", "Bluetooth"), ("mic", "Mic"), ("quiet", "quiet"), ("shot", "screenshot"), ("rec", "record"), ("clip", "clipboard"), ("sky", "overview"), ("reload", "reload"), ("lock", "lock"), ("settings", "settings"), ("music", "music"), ("pass", "passwords")];
+const ACTIONS: [(&str, &[&str]); 9] = [
     ("seiza-shot", &["area"]),
     ("seiza-shot", &["record", "screen"]),
     ("seiza-launcher", &["--clip"]),
     ("seiza", &["overview"]),
     ("seiza", &["reload-config"]),
+    ("seiza-lock", &[]),
+    ("seiza-settings", &[]),
+    ("seiza-wonder", &[]),
+    ("seiza-launcher", &["--pass"]),
 ];
 
 /// The three sizes of text the panel draws, loaded once (parsing the font is the slow part of a frame).
@@ -680,9 +684,9 @@ fn render(st: &State, h: u32, hover: Option<Hit>, fonts: &mut Fonts) -> (Canvas,
 
     // quick actions: round buttons with their name under them
     let quick: Vec<usize> = shown.iter().copied().filter(|&i| i >= SWITCHES).collect();
-    if !quick.is_empty() {
-        let pitch = (wf - 2.0 * PAD) / quick.len() as f32;
-        for (n, &i) in quick.iter().enumerate() {
+    for row in quick.chunks(5) {
+        let pitch = (wf - 2.0 * PAD) / row.len() as f32;
+        for (n, &i) in row.iter().enumerate() {
             let (id, name) = TILES[i];
             let hid = st.hidden.iter().any(|h| h == id);
             let cx = PAD + pitch * (n as f32 + 0.5);
@@ -696,7 +700,11 @@ fn render(st: &State, h: u32, hover: Option<Hit>, fonts: &mut Fonts) -> (Canvas,
                 "rec" => cv.icon_record(cx, iy, 11.0, fg),
                 "clip" => cv.icon_clipboard(cx, iy, 11.0, fg),
                 "sky" => cv.icon_constellation(cx, iy, 12.0, fg),
-                _ => cv.icon_restart(cx, iy, 11.0, fg),
+                "reload" => cv.icon_restart(cx, iy, 11.0, fg),
+                "lock" => cv.icon_lock(cx, iy, 11.0, fg),
+                "settings" => cv.icon_gear(cx, iy, 11.0, fg),
+                "music" => cv.icon_note(cx, iy, 11.0, fg),
+                _ => cv.icon_key(cx, iy, 11.0, fg),
             }
             let label = if st.edit && hid { "hidden" } else { name };
             let lw = tiny.width(label);
