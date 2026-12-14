@@ -35,6 +35,8 @@
 #include <wlr/types/wlr_ext_image_copy_capture_v1.h>
 #include <wlr/types/wlr_ext_image_capture_source_v1.h>
 #include <wlr/types/wlr_data_device.h>
+#include <wlr/types/wlr_primary_selection.h>
+#include <wlr/types/wlr_primary_selection_v1.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <linux/input-event-codes.h>
@@ -197,6 +199,8 @@ struct tinywl_server {
 	struct wlr_pointer_constraint_v1 *constraint; /* the one in force on the pointer-focused surface, or NULL */
 	struct wl_listener new_constraint, constraint_destroy;
 	struct wl_listener request_set_selection;
+	struct wl_listener request_set_primary_selection, request_start_drag, start_drag;
+	struct wlr_scene_tree *drag_icons; /* what is being dragged, carried under the cursor */
 	struct wl_list keyboards;
 	struct wl_list pointers; /* struct tinywl_pointer */
 	enum tinywl_cursor_mode cursor_mode;
@@ -599,6 +603,9 @@ void constraint_set(struct tinywl_server *server, struct wlr_pointer_constraint_
 void server_new_constraint(struct wl_listener *listener, void *data);
 void seat_pointer_focus_change(struct wl_listener *listener, void *data);
 void seat_request_set_selection(struct wl_listener *listener, void *data);
+void seat_request_set_primary_selection(struct wl_listener *listener, void *data);
+void seat_request_start_drag(struct wl_listener *listener, void *data);
+void seat_start_drag(struct wl_listener *listener, void *data);
 
 int keyboard_set_layout(struct wlr_keyboard *kb, const char *layout);
 void keyboard_handle_modifiers(

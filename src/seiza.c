@@ -681,6 +681,7 @@ int main(int argc, char *argv[]) {
 	struct wlr_compositor *compositor = wlr_compositor_create(server.wl_display, 5, server.renderer);
 	wlr_subcompositor_create(server.wl_display);
 	wlr_data_device_manager_create(server.wl_display);
+	wlr_primary_selection_v1_device_manager_create(server.wl_display); /* SEIZA: middle-click paste */
 	wlr_data_control_manager_v1_create(server.wl_display); /* SEIZA: lets wl-paste --watch see the clipboard (make clipboard) */
 	/* SEIZA: screenshots (grim) and screen sharing (portals) */
 	wlr_screencopy_manager_v1_create(server.wl_display);
@@ -716,6 +717,7 @@ int main(int argc, char *argv[]) {
 	wl_list_init(&server.unmanaged);
 	server.layers[2] = wlr_scene_tree_create(&server.scene->tree);
 	server.layers[3] = wlr_scene_tree_create(&server.scene->tree);
+	server.drag_icons = wlr_scene_tree_create(&server.scene->tree); /* above the panels, under the lock */
 	server.lock_tree = wlr_scene_tree_create(&server.scene->tree);
 	server.corner_tree = wlr_scene_tree_create(&server.scene->tree);
 	server.idle_inhibit = wlr_idle_inhibit_v1_create(server.wl_display);
@@ -844,6 +846,12 @@ int main(int argc, char *argv[]) {
 	server.request_set_selection.notify = seat_request_set_selection;
 	wl_signal_add(&server.seat->events.request_set_selection,
 			&server.request_set_selection);
+	server.request_set_primary_selection.notify = seat_request_set_primary_selection;
+	wl_signal_add(&server.seat->events.request_set_primary_selection, &server.request_set_primary_selection);
+	server.request_start_drag.notify = seat_request_start_drag;
+	wl_signal_add(&server.seat->events.request_start_drag, &server.request_start_drag);
+	server.start_drag.notify = seat_start_drag;
+	wl_signal_add(&server.seat->events.start_drag, &server.start_drag);
 
 	/* Add a Unix socket to the Wayland display. */
 	const char *socket = wl_display_add_socket_auto(server.wl_display);
@@ -926,6 +934,9 @@ int main(int argc, char *argv[]) {
 	wl_list_remove(&server.request_activate.link);
 	wl_list_remove(&server.pointer_focus_change.link);
 	wl_list_remove(&server.request_set_selection.link);
+	wl_list_remove(&server.request_set_primary_selection.link);
+	wl_list_remove(&server.request_start_drag.link);
+	wl_list_remove(&server.start_drag.link);
 
 	wl_list_remove(&server.new_output.link);
 
