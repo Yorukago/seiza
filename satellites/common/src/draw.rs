@@ -553,6 +553,16 @@ impl Canvas {
         self.seg((cx + r * 0.95, cy), (cx + r * 0.95, cy + r * 0.45), t, c);
     }
 
+    /// A steaming cup.
+    pub fn icon_cup(&mut self, cx: f32, cy: f32, r: f32, c: Rgba) {
+        let t = (r * 0.18).max(1.6);
+        self.round_rect(cx - r * 0.75, cy - r * 0.15, r * 1.2, r * 1.05, r * 0.3, c);
+        self.ring(cx + r * 0.45, cy + r * 0.3, r * 0.42, t, c, |a| a.abs() > 90.0);
+        for x in [-0.45, 0.15] {
+            self.seg((cx + r * x, cy - r * 0.45), (cx + r * (x + 0.15), cy - r * 0.95), t, c);
+        }
+    }
+
     /// A circular arrow.
     pub fn icon_restart(&mut self, cx: f32, cy: f32, r: f32, c: Rgba) {
         let t = (r * 0.2).max(1.6);

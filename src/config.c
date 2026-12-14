@@ -108,9 +108,16 @@ void idle_activity(struct tinywl_server *server) {
 	g_dimmed = g_locked_by_idle = g_off = false;
 }
 
+/* The panel's "awake" button: a file in the runtime dir, so it never outlives the login. */
+static bool kept_awake(void) {
+	char path[512];
+	const char *dir = getenv("XDG_RUNTIME_DIR");
+	return dir && snprintf(path, sizeof(path), "%s/seiza-awake", dir) < (int)sizeof(path) && access(path, F_OK) == 0;
+}
+
 int idle_tick(void *data) {
 	struct tinywl_server *server = data;
-	if (!wl_list_empty(&server->idle_inhibit->inhibitors)) {
+	if (kept_awake() || !wl_list_empty(&server->idle_inhibit->inhibitors)) {
 		g_last_input_ms = now_ms(); /* shortcut: any inhibitor counts, even from a hidden window; upgrade if that bites */
 	}
 	int64_t idle = (now_ms() - g_last_input_ms) / 1000;
