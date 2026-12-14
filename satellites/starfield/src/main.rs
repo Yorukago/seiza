@@ -45,6 +45,14 @@ use smithay_client_toolkit::{
 const FRAME: Duration = Duration::from_millis(33);
 const CALM: Duration = Duration::from_millis(500); // the wait between looks when a still backdrop has nothing to draw
 
+const SAVING: Duration = Duration::from_millis(100); // on battery, a sky that is only twinkling
+const BATTERY_CHECK: Duration = Duration::from_secs(5);
+
+/// The wait before the next frame. A moving camera and the overview stay smooth even on battery.
+fn frame_delay(calm: bool, saving: bool, busy: bool) -> Duration {
+    if calm { CALM } else if saving && !busy { SAVING } else { FRAME }
+}
+
 /// What we need from the compositor's state line.
 #[derive(Clone, Copy)]
 struct Cam {
@@ -235,6 +243,8 @@ struct Starfield {
     sky_gen: u32,                  // bumped when the compositor sends new stars
     drawn: Option<[i64; 8]>,       // what the last frame of a still backdrop showed; the same again means nothing to draw
     calm: bool,                    // nothing is moving, so the timer can slow down
+    saving: bool, // on battery
+    battery_read: Instant,
     start: Instant,
     last: Instant,
 }
@@ -395,7 +405,7 @@ impl Starfield {
     }
 
     fn shooting_stars(&mut self, dt: f32) {
-        if !self.shooting {
+        if !self.shooting || self.saving {
             self.shooters.clear();
             return;
         }
@@ -636,6 +646,8 @@ fn main() {
         sky_gen: 0,
         drawn: None,
         calm: false,
+        saving: seiza_common::sys::on_battery(),
+        battery_read: Instant::now(),
         start: Instant::now(),
         last: Instant::now(),
     };
@@ -663,16 +675,22 @@ fn main() {
                     app.art = art::find(&pos);
                     app.art_key = key;
                 }
-                if app.backdrop != Backdrop::Stars {
-                    app.tick(&qh_rx); // a still page draws at once; the slow timer would make a pan start late
+                if app.backdrop != Backdrop::Stars || app.saving {
+                    app.tick(&qh_rx); // draw at once; the slow timer would make a pan start late
                 }
             }
         })
         .unwrap();
     handle
         .insert_source(Timer::from_duration(FRAME), move |_, _, app| {
+            if app.battery_read.elapsed() >= BATTERY_CHECK {
+                app.battery_read = Instant::now();
+                app.saving = seiza_common::sys::on_battery();
+            }
             app.tick(&qh);
-            TimeoutAction::ToDuration(if app.calm { CALM } else { FRAME })
+            let (c, t) = (app.cur, app.target);
+            let moving = (c.x - t.x).abs() > 0.5 || (c.y - t.y).abs() > 0.5 || (c.zoom - t.zoom).abs() > 0.001;
+            TimeoutAction::ToDuration(frame_delay(app.calm, app.saving, moving || app.overview))
         })
         .unwrap();
 
@@ -684,4 +702,17 @@ fn main() {
             }
         })
         .unwrap();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slows_only_an_idle_sky_on_battery() {
+        assert_eq!(frame_delay(false, false, false), FRAME);
+        assert_eq!(frame_delay(false, true, false), SAVING);
+        assert_eq!(frame_delay(false, true, true), FRAME);
+        assert_eq!(frame_delay(true, true, false), CALM);
+    }
 }

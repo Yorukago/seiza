@@ -33,6 +33,14 @@ pub fn read_battery() -> Option<(u32, bool)> {
     Some((pct, status.trim() == "Charging"))
 }
 
+/// Whether the machine is running off its battery (a full one on the charger is not).
+pub fn on_battery() -> bool {
+    let Ok(dir) = std::fs::read_dir("/sys/class/power_supply") else { return false };
+    dir.filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().starts_with("BAT"))
+        .any(|e| std::fs::read_to_string(e.path().join("status")).is_ok_and(|s| s.trim() == "Discharging"))
+}
+
 pub fn read_load() -> Option<f32> {
     std::fs::read_to_string("/proc/loadavg").ok()?.split_whitespace().next()?.parse().ok()
 }
