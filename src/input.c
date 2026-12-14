@@ -330,3 +330,29 @@ void seat_request_set_selection(struct wl_listener *listener, void *data) {
 	struct wlr_seat_request_set_selection_event *event = data;
 	wlr_seat_set_selection(server->seat, event->source, event->serial);
 }
+
+void seat_request_set_primary_selection(struct wl_listener *listener, void *data) {
+	struct tinywl_server *server = wl_container_of(listener, server, request_set_primary_selection);
+	struct wlr_seat_request_set_primary_selection_event *event = data;
+	wlr_seat_set_primary_selection(server->seat, event->source, event->serial);
+}
+
+/* A drag only starts from a button that is really held on the program that asks. */
+void seat_request_start_drag(struct wl_listener *listener, void *data) {
+	struct tinywl_server *server = wl_container_of(listener, server, request_start_drag);
+	struct wlr_seat_request_start_drag_event *event = data;
+	if (wlr_seat_validate_pointer_grab_serial(server->seat, event->origin, event->serial)) {
+		wlr_seat_start_pointer_drag(server->seat, event->drag, event->serial);
+	} else {
+		wlr_data_source_destroy(event->drag->source);
+	}
+}
+
+void seat_start_drag(struct wl_listener *listener, void *data) {
+	struct tinywl_server *server = wl_container_of(listener, server, start_drag);
+	struct wlr_drag *drag = data;
+	if (drag->icon) { /* the scene removes it when the drag ends */
+		wlr_scene_drag_icon_create(server->drag_icons, drag->icon);
+		wlr_scene_node_set_position(&server->drag_icons->node, server->cursor->x, server->cursor->y);
+	}
+}

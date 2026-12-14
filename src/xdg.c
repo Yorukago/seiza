@@ -300,6 +300,8 @@ void server_new_xdg_toplevel(struct wl_listener *listener, void *data) {
 	toplevel->scene_tree =
 		wlr_scene_xdg_surface_create(toplevel->server->canvas, xdg_toplevel->base);
 	toplevel->scene_tree->node.data = toplevel;
+	/* the only child so far; the frame and popups are added later */
+	toplevel->own_surfaces = wl_container_of(toplevel->scene_tree->children.next, toplevel->own_surfaces, link);
 	xdg_toplevel->base->data = toplevel->scene_tree;
 
 	toplevel_init_common(server, toplevel);

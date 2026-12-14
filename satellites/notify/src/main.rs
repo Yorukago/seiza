@@ -116,6 +116,11 @@ fn log(t: &Toast) {
     }
 }
 
+/// Do not disturb (the panel's "quiet" switch) holds back every toast but a critical one; all are still logged.
+fn silenced(quiet: bool, critical: bool) -> bool {
+    quiet && !critical
+}
+
 type Rect = (f32, f32, f32, f32);
 
 /// The three type sizes of a toast, built once: a font takes tens of milliseconds to set up, a frame has 16.
@@ -244,7 +249,11 @@ impl Notify {
                     Some(old) => *old = Toast { born: old.born, ..t }, // a replace keeps its place and its fade
                     None => {
                         log(&t);
-                        self.toasts.insert(0, t)
+                        if silenced(seiza_common::config::flag("panel", "quiet", false), t.critical) {
+                            self.signal_closed(t.id, 1); // a sender waiting on it must not hang
+                        } else {
+                            self.toasts.insert(0, t)
+                        }
                     }
                 },
                 Msg::Close(id) => {
@@ -513,6 +522,12 @@ mod tests {
 
     fn toast(id: u32, body: &str) -> Toast {
         Toast { id, app: "app".into(), summary: "hello".into(), body: body.into(), critical: false, born: Instant::now(), ttl: Duration::from_secs(9) }
+    }
+
+    #[test]
+    fn quiet_lets_only_critical_ones_through() {
+        assert!(silenced(true, false));
+        assert!(!silenced(true, true) && !silenced(false, false));
     }
 
     #[test]

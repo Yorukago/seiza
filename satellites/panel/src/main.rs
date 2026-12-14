@@ -1,4 +1,4 @@
-//! seiza-panel: a side panel with volume and brightness sliders, Wi-Fi / Bluetooth / microphone toggles
+//! seiza-panel: a side panel with volume and brightness sliders, Wi-Fi / Bluetooth / microphone / do-not-disturb toggles
 //! and the notifications seiza-notify has shown. Opens from the top-right hot corner (`panel` in
 //! seiza.kdl) or Super+d; running it again closes it, `seiza-panel open` only opens. Esc, or the pointer
 //! leaving it, closes it. Right-click the Wi-Fi or Bluetooth tile for its list: networks (click a locked one and
@@ -234,6 +234,10 @@ fn parse_notes(s: &str) -> Vec<Note> {
     v
 }
 
+fn awake_path() -> std::path::PathBuf {
+    std::path::Path::new(&std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default()).join("seiza-awake")
+}
+
 fn notes_path() -> std::path::PathBuf {
     seiza_common::notes::log_path()
 }
@@ -333,6 +337,8 @@ struct State {
     wifi: bool,
     bt: bool,
     mic_on: bool,
+    quiet: bool, // do not disturb: seiza-notify reads it for every notification
+    awake: bool, // no idle dim, lock or screen off: the compositor looks for `awake_path`
     notes: Vec<Note>,
     now: u64,
     weather: String, // "12°C  Partly cloudy", empty when off or not fetched yet
@@ -359,6 +365,8 @@ impl State {
             wifi: sh("nmcli", &["radio", "wifi"]).is_some_and(|s| s.trim() == "enabled"),
             bt: sh("bluetoothctl", &["show"]).is_some_and(|s| s.contains("Powered: yes")),
             mic_on: sh("wpctl", &["get-volume", "@DEFAULT_AUDIO_SOURCE@"]).and_then(|s| parse_volume(&s)).is_some_and(|(_, m)| !m),
+            quiet: seiza_common::config::flag("panel", "quiet", false),
+            awake: awake_path().exists(),
             notes: std::fs::read_to_string(notes_path()).map(|s| parse_notes(&s)).unwrap_or_default(),
             now: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()),
             weather: if seiza_common::config::flag("panel", "weather", false) { weather() } else { String::new() },
@@ -413,8 +421,16 @@ impl State {
                 self.mic_on = !self.mic_on;
                 run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SOURCE@", if self.mic_on { "0" } else { "1" }]);
             }
+            3 => {
+                self.quiet = !self.quiet;
+                let _ = seiza_common::config::set("panel", "quiet", if self.quiet { "on" } else { "off" });
+            }
+            _ if TILES[i].0 == "awake" => {
+                let _ = if self.awake { std::fs::remove_file(awake_path()) } else { std::fs::write(awake_path(), "") };
+                self.awake = awake_path().exists();
+            }
             _ => {
-                let (cmd, args) = ACTIONS[i - 3];
+                let (cmd, args) = ACTIONS[i - SWITCHES];
                 let _ = Command::new(cmd).args(args).spawn();
                 return true;
             }
@@ -453,14 +469,19 @@ fn along(x: f32) -> f32 {
     ((x - TRACK_X) / TRACK_W).clamp(0.0, 1.0)
 }
 
-/// (id, label). The first three are switches; the rest run `ACTIONS` (same order, from index 3).
-const TILES: [(&str, &str); 8] = [("wifi", "Wi-Fi"), ("bt", "Bluetooth"), ("mic", "Mic"), ("shot", "screenshot"), ("rec", "record"), ("clip", "clipboard"), ("sky", "overview"), ("reload", "reload")];
-const ACTIONS: [(&str, &[&str]); 5] = [
+/// (id, label). The first `SWITCHES` are switches; the rest run `ACTIONS` (same order), but for the last, "awake".
+const SWITCHES: usize = 4;
+const TILES: [(&str, &str); 14] = [("wifi", "Wi-Fi"), ("bt", "Bluetooth"), ("mic", "Mic"), ("quiet", "quiet"), ("shot", "screenshot"), ("rec", "record"), ("clip", "clipboard"), ("sky", "overview"), ("reload", "reload"), ("lock", "lock"), ("settings", "settings"), ("music", "music"), ("pass", "passwords"), ("awake", "awake")];
+const ACTIONS: [(&str, &[&str]); 9] = [
     ("seiza-shot", &["area"]),
     ("seiza-shot", &["record", "screen"]),
     ("seiza-launcher", &["--clip"]),
     ("seiza", &["overview"]),
     ("seiza", &["reload-config"]),
+    ("seiza-lock", &[]),
+    ("seiza-settings", &[]),
+    ("seiza-wonder", &[]),
+    ("seiza-launcher", &["--pass"]),
 ];
 
 /// The three sizes of text the panel draws, loaded once (parsing the font is the slow part of a frame).
@@ -637,13 +658,13 @@ fn render(st: &State, h: u32, hover: Option<Hit>, fonts: &mut Fonts) -> (Canvas,
     // the switches: indigo with a gold edge when on
     y += 12.0;
     let shown = st.shown();
-    let switches: Vec<usize> = shown.iter().copied().filter(|&i| i < 3).collect();
+    let switches: Vec<usize> = shown.iter().copied().filter(|&i| i < SWITCHES).collect();
     if !switches.is_empty() {
         let tw = (wf - 2.0 * PAD - 10.0 * (switches.len() - 1) as f32) / switches.len() as f32;
         for (n, &i) in switches.iter().enumerate() {
             let (id, name) = TILES[i];
             let hid = st.hidden.iter().any(|h| h == id);
-            let on = [st.wifi, st.bt, st.mic_on][i];
+            let on = [st.wifi, st.bt, st.mic_on, st.quiet][i];
             let r = (PAD + n as f32 * (tw + 10.0), y, tw, 78.0);
             let lit = hover == Some(Hit::Tile(i));
             cv.round_rect(r.0, r.1, r.2, r.3, 18.0, rgba(if on { p.star } else { p.text }, if on { if lit { 1.0 } else { 0.8 } } else if lit { 0.3 } else { 0.14 }));
@@ -653,10 +674,16 @@ fn render(st: &State, h: u32, hover: Option<Hit>, fonts: &mut Fonts) -> (Canvas,
             match id {
                 "wifi" => cv.icon_wifi(ix, iy, 11.0, fg),
                 "bt" => cv.icon_bluetooth(ix, iy, 11.0, fg),
-                _ => cv.icon_mic(ix, iy, 11.0, !on, fg),
+                "mic" => cv.icon_mic(ix, iy, 11.0, !on, fg),
+                _ => {
+                    cv.icon_bell(ix, iy, 11.0, fg);
+                    if on {
+                        cv.seg((ix - 9.0, iy - 9.0), (ix + 9.0, iy + 9.0), 2.2, fg);
+                    }
+                }
             }
-            let nw = mid.width(name);
-            mid.draw(&mut cv, r.0 + (tw - nw) / 2.0, r.1 + 52.0, name, fg);
+            let nw = small.width(name);
+            small.draw(&mut cv, r.0 + (tw - nw) / 2.0, r.1 + 52.0, name, fg);
             let state = if st.edit { if hid { "hidden" } else { "shown" } } else if on { "on" } else { "off" };
             let sw = small.width(state);
             small.draw(&mut cv, r.0 + (tw - sw) / 2.0, r.1 + 68.0, state, dim);
@@ -666,16 +693,20 @@ fn render(st: &State, h: u32, hover: Option<Hit>, fonts: &mut Fonts) -> (Canvas,
     }
 
     // quick actions: round buttons with their name under them
-    let quick: Vec<usize> = shown.iter().copied().filter(|&i| i >= 3).collect();
-    if !quick.is_empty() {
-        let pitch = (wf - 2.0 * PAD) / quick.len() as f32;
-        for (n, &i) in quick.iter().enumerate() {
+    let quick: Vec<usize> = shown.iter().copied().filter(|&i| i >= SWITCHES).collect();
+    for row in quick.chunks(5) {
+        let pitch = (wf - 2.0 * PAD) / row.len() as f32;
+        for (n, &i) in row.iter().enumerate() {
             let (id, name) = TILES[i];
             let hid = st.hidden.iter().any(|h| h == id);
             let cx = PAD + pitch * (n as f32 + 0.5);
             let lit = hover == Some(Hit::Tile(i));
             cv.round_rect(cx - 23.0, y, 46.0, 46.0, 23.0, rgba(if lit { p.star } else { p.text }, if lit { 0.9 } else { 0.22 }));
             cv.round_rect(cx - 22.0, y + 1.0, 44.0, 44.0, 22.0, rgba(p.panel, 1.0));
+            if id == "awake" && st.awake {
+                cv.round_rect(cx - 22.0, y + 1.0, 44.0, 44.0, 22.0, rgba(p.dust, 1.0));
+                cv.round_rect(cx - 23.0, y, 46.0, 46.0, 23.0, rgba(p.star, 0.35));
+            }
             let fg: Rgba = rgba(p.text, if hid { 0.3 } else { 0.92 });
             let iy = y + 23.0;
             match id {
@@ -683,7 +714,12 @@ fn render(st: &State, h: u32, hover: Option<Hit>, fonts: &mut Fonts) -> (Canvas,
                 "rec" => cv.icon_record(cx, iy, 11.0, fg),
                 "clip" => cv.icon_clipboard(cx, iy, 11.0, fg),
                 "sky" => cv.icon_constellation(cx, iy, 12.0, fg),
-                _ => cv.icon_restart(cx, iy, 11.0, fg),
+                "reload" => cv.icon_restart(cx, iy, 11.0, fg),
+                "lock" => cv.icon_lock(cx, iy, 11.0, fg),
+                "settings" => cv.icon_gear(cx, iy, 11.0, fg),
+                "music" => cv.icon_note(cx, iy, 11.0, fg),
+                "pass" => cv.icon_key(cx, iy, 11.0, fg),
+                _ => cv.icon_cup(cx, iy, 11.0, fg),
             }
             let label = if st.edit && hid { "hidden" } else { name };
             let lw = tiny.width(label);
@@ -1145,6 +1181,8 @@ fn main() {
             wifi: true,
             bt: false,
             mic_on: true,
+            quiet: true,
+            awake: true,
             notes: parse_notes("1000\tnotify-send\tDownload finished\tdebian-13.iso\n1090\tseiza\tseiza.kdl has 1 mistake(s)\tline 12: unknown key zoom in the motion block"),
             now: 1100,
             weather: "12°C  Partly cloudy".into(),
@@ -1285,19 +1323,19 @@ mod tests {
 
     #[test]
     fn hidden_tiles_leave_the_grid_until_editing() {
-        let mut st = State { vol: 0.5, muted: false, bright: None, wifi: false, bt: false, mic_on: true, notes: vec![], now: 0, weather: String::new(), cal: None, hidden: vec!["rec".into()], edit: false, month: false, list: None, ask: None, status: "" };
+        let mut st = State { vol: 0.5, muted: false, bright: None, wifi: false, bt: false, mic_on: true, quiet: false, awake: false, notes: vec![], now: 0, weather: String::new(), cal: None, hidden: vec!["rec".into()], edit: false, month: false, list: None, ask: None, status: "" };
         assert_eq!(st.shown().len(), TILES.len() - 1);
         st.edit = true;
         assert_eq!(st.shown().len(), TILES.len());
-        assert_eq!(TILES.len() - 3, ACTIONS.len());
+        assert_eq!(TILES.len() - SWITCHES - 1, ACTIONS.len());
     }
 
     #[test]
     fn clicks_land_on_the_right_control() {
-        let st = State { vol: 0.5, muted: false, bright: Some(0.5), wifi: false, bt: false, mic_on: true, notes: parse_notes("1\ta\ts\tb"), now: 5, weather: String::new(), cal: None, hidden: vec!["rec".into()], edit: false, month: false, list: None, ask: None, status: "" };
+        let st = State { vol: 0.5, muted: false, bright: Some(0.5), wifi: false, bt: false, mic_on: true, quiet: false, awake: false, notes: parse_notes("1\ta\ts\tb"), now: 5, weather: String::new(), cal: None, hidden: vec!["rec".into()], edit: false, month: false, list: None, ask: None, status: "" };
         let (_, hits) = render(&st, 960, None, &mut Fonts::new());
         let at = |h: Hit| hits.iter().find(|(_, x)| *x == h).map(|(r, _)| (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0)).unwrap();
-        for h in [Hit::Power, Hit::Mute, Hit::Volume, Hit::Brightness, Hit::Tile(0), Hit::Tile(2), Hit::Tile(3), Hit::Clear, Hit::Edit] {
+        for h in [Hit::Power, Hit::Mute, Hit::Volume, Hit::Brightness, Hit::Tile(0), Hit::Tile(2), Hit::Tile(3), Hit::Tile(4), Hit::Clear, Hit::Edit] {
             let (x, y) = at(h);
             assert_eq!(find(&hits, x, y), Some(h));
         }

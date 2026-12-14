@@ -535,6 +535,34 @@ impl Canvas {
         self.rect(cx - r * 0.8, cy + r * 0.05, cx + r * 0.8, cy + r * 0.95, c);
     }
 
+    /// A gear: a ring with eight teeth.
+    pub fn icon_gear(&mut self, cx: f32, cy: f32, r: f32, c: Rgba) {
+        self.ring(cx, cy, r * 0.72, r * 0.3, c, |_| false);
+        for i in 0..8 {
+            let (s, k) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+            self.seg((cx + k * r * 0.65, cy + s * r * 0.65), (cx + k * r, cy + s * r), r * 0.28, c);
+        }
+    }
+
+    /// A key, lying flat.
+    pub fn icon_key(&mut self, cx: f32, cy: f32, r: f32, c: Rgba) {
+        let t = (r * 0.2).max(1.6);
+        self.ring(cx - r * 0.5, cy, r * 0.5, t, c, |_| false);
+        self.seg((cx, cy), (cx + r, cy), t, c);
+        self.seg((cx + r * 0.55, cy), (cx + r * 0.55, cy + r * 0.45), t, c);
+        self.seg((cx + r * 0.95, cy), (cx + r * 0.95, cy + r * 0.45), t, c);
+    }
+
+    /// A steaming cup.
+    pub fn icon_cup(&mut self, cx: f32, cy: f32, r: f32, c: Rgba) {
+        let t = (r * 0.18).max(1.6);
+        self.round_rect(cx - r * 0.75, cy - r * 0.15, r * 1.2, r * 1.05, r * 0.3, c);
+        self.ring(cx + r * 0.45, cy + r * 0.3, r * 0.42, t, c, |a| a.abs() > 90.0);
+        for x in [-0.45, 0.15] {
+            self.seg((cx + r * x, cy - r * 0.45), (cx + r * (x + 0.15), cy - r * 0.95), t, c);
+        }
+    }
+
     /// A circular arrow.
     pub fn icon_restart(&mut self, cx: f32, cy: f32, r: f32, c: Rgba) {
         let t = (r * 0.2).max(1.6);
@@ -575,7 +603,7 @@ impl Canvas {
     }
 
     /// A straight stroke from (x0, y0) to (x1, y1), `t` thick.
-    fn seg(&mut self, (x0, y0): (f32, f32), (x1, y1): (f32, f32), t: f32, c: Rgba) {
+    pub fn seg(&mut self, (x0, y0): (f32, f32), (x1, y1): (f32, f32), t: f32, c: Rgba) {
         let (cx, cy, r) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0, (x1 - x0).hypot(y1 - y0) / 2.0 + t);
         self.shape(cx, cy, r, c, |x, y| {
             let (dx, dy) = (x1 - x0, y1 - y0);
