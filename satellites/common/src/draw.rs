@@ -575,7 +575,7 @@ impl Canvas {
     }
 
     /// A straight stroke from (x0, y0) to (x1, y1), `t` thick.
-    fn seg(&mut self, (x0, y0): (f32, f32), (x1, y1): (f32, f32), t: f32, c: Rgba) {
+    pub fn seg(&mut self, (x0, y0): (f32, f32), (x1, y1): (f32, f32), t: f32, c: Rgba) {
         let (cx, cy, r) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0, (x1 - x0).hypot(y1 - y0) / 2.0 + t);
         self.shape(cx, cy, r, c, |x, y| {
             let (dx, dy) = (x1 - x0, y1 - y0);
