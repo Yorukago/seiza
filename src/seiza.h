@@ -417,6 +417,7 @@ void layer_unmap(struct wl_listener *listener, void *data);
 void layer_destroy(struct wl_listener *listener, void *data);
 void server_new_layer_surface(struct wl_listener *listener, void *data);
 void lock_new_surface(struct wl_listener *listener, void *data);
+void lock_focus(struct tinywl_server *server, struct wlr_surface *surface);
 void lock_unlock(struct wl_listener *listener, void *data);
 void lock_destroy(struct wl_listener *listener, void *data);
 void server_new_lock(struct wl_listener *listener, void *data);

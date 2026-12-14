@@ -1,6 +1,15 @@
 /* SEIZA: ext-session-lock: the lock screen. */
 #include "seiza.h"
 
+/* The lock screen gets the keyboard. Also needed when a keyboard appears while locked: after a resume the
+ * lock surface is remade before the keyboards are back. */
+void lock_focus(struct tinywl_server *server, struct wlr_surface *surface) {
+	struct wlr_keyboard *kb = wlr_seat_get_keyboard(server->seat);
+	if (kb) {
+		wlr_seat_keyboard_notify_enter(server->seat, surface, kb->keycodes, kb->num_keycodes, &kb->modifiers);
+	}
+}
+
 void lock_new_surface(struct wl_listener *listener, void *data) {
 	struct tinywl_server *server = wl_container_of(listener, server, lock_new_surface);
 	struct wlr_session_lock_surface_v1 *ls = data;
@@ -9,10 +18,7 @@ void lock_new_surface(struct wl_listener *listener, void *data) {
 	struct wlr_scene_surface *ss = wlr_scene_surface_create(server->lock_tree, ls->surface);
 	wlr_scene_node_set_position(&ss->buffer->node, b.x, b.y);
 	wlr_session_lock_surface_v1_configure(ls, b.width, b.height);
-	struct wlr_keyboard *kb = wlr_seat_get_keyboard(server->seat);
-	if (kb) {
-		wlr_seat_keyboard_notify_enter(server->seat, ls->surface, kb->keycodes, kb->num_keycodes, &kb->modifiers);
-	}
+	lock_focus(server, ls->surface);
 }
 
 void lock_unlock(struct wl_listener *listener, void *data) {
