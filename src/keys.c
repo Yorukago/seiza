@@ -51,6 +51,7 @@ const char KEYS_DEFAULT[] =
 	"Super+7       = seiza goto 7\n"
 	"Super+8       = seiza goto 8\n"
 	"Super+9       = seiza goto 9\n"
+	"Print         = seiza-shot area\n"
 	"Super+p       = seiza-shot area\n"
 	"Super+Shift+p = seiza-shot screen\n"
 	"Super+Ctrl+p  = seiza-shot record\n"
