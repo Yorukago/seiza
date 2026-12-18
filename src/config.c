@@ -50,13 +50,30 @@ void outputs_power(struct tinywl_server *server, bool on) {
 }
 
 /* Night light: the screens' colour follows the schedule in seiza.kdl (night { temp; from; to }), or `seiza night on|off|auto`.
- * The scene hands this colour table (g_night_tr) to the output: a real display applies it in hardware; whether a nested or headless one does is up to its backend. */
+ * The colour table (g_night_tr) is committed straight to each output, so a real display takes it into its gamma hardware.
+ * It cannot go through the scene: scenefx's renderer ignores a colour transform handed to the scene. */
 static double g_night_temp;                   /* kelvin at full warmth; 0 = no schedule */
 static int g_night_from = 20 * 60, g_night_to = 7 * 60; /* minutes of the day */
 int g_night_force = -1;                /* -1 follow the schedule, 0 off, 1 on */
 static double g_night_last = 6500;            /* the temperature the screens were last set to */
 struct wlr_color_transform *g_night_tr; /* NULL = colours untouched */
 struct wl_event_source *g_night_timer;
+
+/* Gives one output the current colour table (NULL = daylight). A backend without gamma support just refuses the commit. */
+void night_output(struct wlr_output *o) {
+	static bool used; /* a colour table was set at least once, so daylight needs an explicit reset */
+	used |= g_night_tr != NULL;
+	if (!used) {
+		return;
+	}
+	struct wlr_output_state st;
+	wlr_output_state_init(&st);
+	wlr_output_state_set_color_transform(&st, g_night_tr);
+	if (!wlr_output_commit_state(o, &st)) {
+		wlr_log(WLR_DEBUG, "night light: %s refused the colour table", o->name);
+	}
+	wlr_output_state_finish(&st);
+}
 
 void night_apply(struct tinywl_server *server) {
 	double f = g_night_force >= 0 ? g_night_force : 0;
@@ -87,7 +104,10 @@ void night_apply(struct tinywl_server *server) {
 		}
 		g_night_tr = wlr_color_transform_init_lut_3x1d(256, lut[0], lut[1], lut[2]);
 	}
-	frames_all(server);
+	struct tinywl_output *o;
+	wl_list_for_each(o, &server->outputs, link) {
+		night_output(o->wlr_output);
+	}
 }
 
 int night_tick(void *data) {

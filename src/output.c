@@ -146,8 +146,7 @@ void output_frame(struct wl_listener *listener, void *data) {
 	set_chrome(output, !output->overview && !covered, !output->overview);
 
 	/* Render the scene if needed and commit the output */
-	struct wlr_scene_output_state_options night = {.color_transform = g_night_tr};
-	wlr_scene_output_commit(scene_output, &night);
+	wlr_scene_output_commit(scene_output, NULL);
 	if (output->anim.on || opening) {
 		wlr_output_schedule_frame(output->wlr_output); /* the glide is not done: another frame */
 	}
@@ -427,6 +426,7 @@ void server_new_output(struct wl_listener *listener, void *data) {
 		wlr_output);
 	struct wlr_scene_output *scene_output = wlr_scene_output_create(server->scene, wlr_output);
 	wlr_scene_output_layout_add_output(server->scene_layout, l_output, scene_output);
+	night_output(wlr_output); /* a screen plugged in at night is warm too */
 	arrange_outputs(server);
 	place_corners(output); /* also while locked, when arrange_outputs does nothing */
 	output_init_camera(server, output);
