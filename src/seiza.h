@@ -430,6 +430,7 @@ void surface_deactivate(struct wlr_surface *surface);
 char *cfg_kdl(const struct tinywl_server *server, const char *part);
 void outputs_power(struct tinywl_server *server, bool on);
 void night_apply(struct tinywl_server *server);
+void night_output(struct wlr_output *o);
 int night_tick(void *data);
 void idle_activity(struct tinywl_server *server);
 int idle_tick(void *data);
