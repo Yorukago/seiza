@@ -30,7 +30,11 @@ src/xdg-shell-protocol.h:
 src/wlr-layer-shell-unstable-v1-protocol.h: protocols/wlr-layer-shell-unstable-v1.xml
 	wayland-scanner server-header $< $@
 
-seiza: $(ALL_SRC) $(wildcard src/*.h) src/figures-builtin.h src/xdg-shell-protocol.h src/wlr-layer-shell-unstable-v1-protocol.h
+# Same for the output power protocol (wlroots' wlr_output_power_management_v1.h includes it).
+src/wlr-output-power-management-unstable-v1-protocol.h: protocols/wlr-output-power-management-unstable-v1.xml
+	wayland-scanner server-header $< $@
+
+seiza: $(ALL_SRC) $(wildcard src/*.h) src/figures-builtin.h src/xdg-shell-protocol.h src/wlr-layer-shell-unstable-v1-protocol.h src/wlr-output-power-management-unstable-v1-protocol.h
 	$(CC) $(CFLAGS) $(ALL_SRC) -o $@ $(LDLIBS)
 
 # The nested compositor doesn't inherit Hyprland's keyboard layout, so pass it

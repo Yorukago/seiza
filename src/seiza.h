@@ -44,6 +44,12 @@
 #include "camera.h"
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
+#include <wlr/types/wlr_idle_notify_v1.h>
+#include <wlr/types/wlr_output_power_management_v1.h>
+#include <wlr/types/wlr_single_pixel_buffer_v1.h>
+#include <wlr/types/wlr_xdg_foreign_registry.h>
+#include <wlr/types/wlr_xdg_foreign_v1.h>
+#include <wlr/types/wlr_xdg_foreign_v2.h>
 #include <wlr/types/wlr_output_management_v1.h>
 #include <wlr/types/wlr_pointer.h>
 #include <scenefx/types/wlr_scene.h>
@@ -152,6 +158,9 @@ struct tinywl_server {
 	/* SEIZA: ext-session-lock. While locked, a black rect and the lock client's
 	 * surfaces cover everything and all input goes to the lock client. */
 	struct wlr_session_lock_manager_v1 *lock_mgr;
+	struct wlr_idle_notifier_v1 *idle_notifier; /* SEIZA: ext-idle-notify: swayidle, hypridle, chat apps */
+	struct wlr_output_power_manager_v1 *output_power; /* SEIZA: wlopm and swayidle switching a screen off */
+	struct wl_listener output_power_set_mode;
 	struct wlr_foreign_toplevel_manager_v1 *ftl_mgr; /* SEIZA: window lists for task bars and wlrctl */
 	struct wlr_output_manager_v1 *outmgr; /* SEIZA: wlr-randr, kanshi (outmgr.c) */
 	struct wl_listener outmgr_apply, outmgr_test;
@@ -440,6 +449,7 @@ void surface_deactivate(struct wlr_surface *surface);
 char *cfg_kdl(const struct tinywl_server *server, const char *part);
 void outputs_power(struct tinywl_server *server, bool on);
 void night_apply(struct tinywl_server *server);
+void output_power_init(struct tinywl_server *server);
 void night_output(struct wlr_output *o);
 void ftl_map(struct tinywl_toplevel *tl);
 void ftl_unmap(struct tinywl_toplevel *tl);
