@@ -488,6 +488,7 @@ void toplevel_set_mode(struct tinywl_toplevel *tl, int mode) {
 	}
 	tl_set_maximized(tl, mode == 1);
 	tl_set_fullscreen(tl, mode == 2);
+	ftl_sync(tl);
 	layout_toplevel(tl);
 	tile_star(server, tl->star);
 	if (tl->star == tl->home->current_star) {

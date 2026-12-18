@@ -45,7 +45,9 @@ void xdg_toplevel_map(struct wl_listener *listener, void *data) {
 	tile_star(toplevel->server, toplevel->star);
 	remember_app(toplevel);
 
+	ftl_map(toplevel);
 	focus_toplevel(toplevel);
+	ftl_sync_all(toplevel->server); /* focus may not have moved, but the others lose the active mark */
 	publish_state(toplevel->server);
 }
 
@@ -58,6 +60,7 @@ void xdg_toplevel_unmap(struct wl_listener *listener, void *data) {
 		reset_cursor_mode(toplevel->server);
 	}
 
+	ftl_unmap(toplevel);
 	ghost_start(toplevel);
 	if (toplevel->x_scene) {
 		wlr_scene_node_destroy(&toplevel->x_scene->buffer->node);
@@ -90,6 +93,7 @@ void xdg_toplevel_destroy(struct wl_listener *listener, void *data) {
 	/* Called when the xdg_toplevel is destroyed. */
 	struct tinywl_toplevel *toplevel = wl_container_of(listener, toplevel, destroy);
 
+	ftl_unmap(toplevel); /* normally done by unmap already */
 	wl_list_remove(&toplevel->all_link);
 	if (!toplevel->xsurface || toplevel->x_attached) {
 		wl_list_remove(&toplevel->map.link);
