@@ -736,6 +736,12 @@ int main(int argc, char *argv[]) {
 	server.lock_tree = wlr_scene_tree_create(&server.scene->tree);
 	server.corner_tree = wlr_scene_tree_create(&server.scene->tree);
 	server.idle_inhibit = wlr_idle_inhibit_v1_create(server.wl_display);
+	server.idle_notifier = wlr_idle_notifier_v1_create(server.wl_display);
+	output_power_init(&server);
+	wlr_single_pixel_buffer_manager_v1_create(server.wl_display);
+	struct wlr_xdg_foreign_registry *foreign = wlr_xdg_foreign_registry_create(server.wl_display); /* a portal dialog attaches to the window that asked */
+	wlr_xdg_foreign_v1_create(server.wl_display, foreign);
+	wlr_xdg_foreign_v2_create(server.wl_display, foreign);
 	server.dim_rect = wlr_scene_rect_create(server.corner_tree, 1, 1, (float[4]){0, 0, 0, 0.6f});
 	wlr_scene_node_set_enabled(&server.dim_rect->node, false);
 	wl_list_init(&server.layer_surfaces);

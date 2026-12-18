@@ -49,6 +49,29 @@ void outputs_power(struct tinywl_server *server, bool on) {
 	}
 }
 
+/* wlr-output-power-management: a tool (wlopm, swayidle) switches one screen off or on. Off counts as an idle sleep,
+ * so the next key or pointer move wakes the screens (idle_activity). */
+static void output_power_set_mode(struct wl_listener *listener, void *data) {
+	const struct wlr_output_power_v1_set_mode_event *e = data;
+	bool on = e->mode == ZWLR_OUTPUT_POWER_V1_MODE_ON;
+	struct wlr_output_state st;
+	wlr_output_state_init(&st);
+	wlr_output_state_set_enabled(&st, on);
+	wlr_output_commit_state(e->output, &st);
+	wlr_output_state_finish(&st);
+	if (on) {
+		wlr_output_schedule_frame(e->output);
+	} else {
+		g_off = true;
+	}
+}
+
+void output_power_init(struct tinywl_server *server) {
+	server->output_power = wlr_output_power_manager_v1_create(server->wl_display);
+	server->output_power_set_mode.notify = output_power_set_mode;
+	wl_signal_add(&server->output_power->events.set_mode, &server->output_power_set_mode);
+}
+
 /* Night light: the screens' colour follows the schedule in seiza.kdl (night { temp; from; to }), or `seiza night on|off|auto`.
  * The colour table (g_night_tr) is committed straight to each output, so a real display takes it into its gamma hardware.
  * It cannot go through the scene: scenefx's renderer ignores a colour transform handed to the scene. */
@@ -119,6 +142,7 @@ int night_tick(void *data) {
 /* Any key, pointer move, button or scroll: the idle clock starts over, the dim lifts and sleeping screens wake. */
 void idle_activity(struct tinywl_server *server) {
 	g_last_input_ms = now_ms();
+	wlr_idle_notifier_v1_notify_activity(server->idle_notifier, server->seat); /* ext-idle-notify clients start over too */
 	if (g_off) {
 		outputs_power(server, true);
 	}
@@ -137,9 +161,11 @@ static bool kept_awake(void) {
 
 int idle_tick(void *data) {
 	struct tinywl_server *server = data;
-	if (kept_awake() || !wl_list_empty(&server->idle_inhibit->inhibitors)) {
+	bool awake = kept_awake() || !wl_list_empty(&server->idle_inhibit->inhibitors);
+	if (awake) {
 		g_last_input_ms = now_ms(); /* shortcut: any inhibitor counts, even from a hidden window; upgrade if that bites */
 	}
+	wlr_idle_notifier_v1_set_inhibited(server->idle_notifier, awake); /* shortcut: only while an idle time is set (this tick runs then); needs the inhibitor signals to follow it with none set */
 	int64_t idle = (now_ms() - g_last_input_ms) / 1000;
 	if (server->idle_dim > 0 && idle >= server->idle_dim && !g_dimmed) {
 		g_dimmed = true;
