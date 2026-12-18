@@ -274,6 +274,7 @@ struct tinywl_toplevel {
 	struct star *star; /* SEIZA: the workspace this window belongs to */
 	struct tinywl_output *home; /* SEIZA: the output it is drawn on (NULL while no output exists) */
 	struct fview view;          /* SEIZA: set by layout_toplevel; where the frame sits and what of it is drawn */
+	struct wlr_box shot;        /* SEIZA: the part of the window on screen, in layout coordinates; empty when it is not shown */
 	/* SEIZA window frame: a rounded plate behind the window (only its rim shows) and a bloom while focused. */
 	struct wlr_scene_rect *border;
 	struct wlr_scene_shadow *glow;

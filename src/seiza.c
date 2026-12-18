@@ -396,7 +396,9 @@ void layout_toplevel(struct tinywl_toplevel *tl) {
 	struct cbox glow_box = {win.x - bloom, win.y - bloom, win.w + 2 * bloom, win.h + 2 * bloom};
 	bool near_other = hits_other_output(tl->home, &glow_box);
 	/* shortcut: an X11 window cannot be cropped, so it goes while any of it would show on another monitor; upgrade if X11 programs need to straddle the seam. */
-	wlr_scene_node_set_enabled(&tl->scene_tree->node, shown && inside && !(tl->xsurface && hits_other_output(tl->home, &win)));
+	bool on_screen = shown && inside && !(tl->xsurface && hits_other_output(tl->home, &win));
+	wlr_scene_node_set_enabled(&tl->scene_tree->node, on_screen);
+	tl->shot = on_screen ? (struct wlr_box){vis.x, vis.y, vis.w, vis.h} : (struct wlr_box){0}; /* for `seiza window-rects` */
 	if (!tl->xsurface) {
 		/* Cuts off a CSD shadow margin, and what is past the output. Not on scene_tree: popups hang off
 		 * it too, and the clip would cut the menus. */

@@ -1,5 +1,5 @@
 #!/bin/sh
-# seiza-shot [area|screen]: grim (+ slurp) -> ~/Pictures/Screenshots, also on the clipboard.
+# seiza-shot [area|screen|window]: grim (+ slurp) -> ~/Pictures/Screenshots, also on the clipboard.
 # seiza-shot record [area|screen]: wf-recorder -> ~/Videos/Recordings; run it again to stop.
 if [ "$1" = record ]; then
 	pidf="${XDG_RUNTIME_DIR:-/tmp}/seiza-record.pid"
@@ -30,7 +30,8 @@ f="$dir/seiza-$(date +%Y%m%d-%H%M%S).png"
 case "${1:-area}" in
 area) g=$(slurp) || exit 0; grim -g "$g" "$f" ;;
 screen) grim "$f" ;;
-*) echo "usage: seiza-shot [area|screen]" >&2; exit 2 ;;
+window) seiza window-rects >/dev/null && g=$(slurp -r < "${XDG_RUNTIME_DIR:-/tmp}/seiza-rects") || exit 0; grim -g "$g" "$f" ;; # click a window
+*) echo "usage: seiza-shot [area|screen|window]" >&2; exit 2 ;;
 esac || exit 1
 wl-copy < "$f"
 notify-send -i "$f" "Screenshot saved" "$f" 2>/dev/null

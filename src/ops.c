@@ -418,6 +418,26 @@ static void op_magnify(void *ud) {
 	o->mag_zoom = o->cam.zoom;
 }
 
+/* $XDG_RUNTIME_DIR/seiza-rects: the on-screen box of every shown window, "x,y WxH" in layout coordinates, most recently
+ * used first. `seiza-shot window` hands it to slurp -r and the box that was clicked to grim. */
+static void op_window_rects(void *ud) {
+	struct tinywl_server *server = ud;
+	const char *dir = getenv("XDG_RUNTIME_DIR");
+	char path[300];
+	snprintf(path, sizeof(path), "%s/seiza-rects", dir ? dir : "/tmp");
+	FILE *f = fopen(path, "w");
+	if (!f) {
+		return;
+	}
+	struct tinywl_toplevel *tl;
+	wl_list_for_each(tl, &server->toplevels, link) {
+		if (tl->shot.width > 0 && tl->shot.height > 0) {
+			fprintf(f, "%d,%d %dx%d\n", tl->shot.x, tl->shot.y, tl->shot.width, tl->shot.height);
+		}
+	}
+	fclose(f);
+}
+
 /* The window switcher and Alt-Tab only know the windows of the output the pointer is on. */
 static bool on_active_output(struct tinywl_server *server, const struct tinywl_toplevel *tl) {
 	return tl->home == active_output(server);
@@ -731,5 +751,5 @@ const struct cmd_ops seiza_ops = {
 	op_reload_config, op_quit, op_pan, op_zoom_reset, op_cycle_window, op_spawn,
 	op_move_window, op_resize_window, op_close_window, op_goto_star, op_help, op_focus_dir,
 	op_toggle_maximize, op_set_figure, op_rename_star, op_add_star_at, op_move_star, op_debug_windows, op_debug_pointer, op_toggle_link,
-	op_switcher, op_focus_window, op_toggle_tile, op_night, op_keymap, op_keymap_next, op_focus_output, op_magnify,
+	op_switcher, op_focus_window, op_toggle_tile, op_night, op_keymap, op_keymap_next, op_focus_output, op_magnify, op_window_rects,
 };
