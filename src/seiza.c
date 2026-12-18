@@ -614,6 +614,15 @@ int main(int argc, char *argv[]) {
 		perror("seiza-doctor (is it installed? make install)");
 		return 127;
 	}
+	/* `seizactl <command>` (a link to this binary) is the same as `seiza <command>`. */
+	const char *prog = strrchr(argv[0], '/');
+	if (!strcmp(prog ? prog + 1 : argv[0], "seizactl")) {
+		if (argc < 2) {
+			fprintf(stderr, "usage: seizactl <command> [args]   (seizactl help lists the commands)\n");
+			return 2;
+		}
+		return ipc_client(argc, argv);
+	}
 	/* `seiza <command>` from a shell talks to the running compositor. */
 	if (argc > 1 && argv[1][0] != '-') {
 		return ipc_client(argc, argv);
