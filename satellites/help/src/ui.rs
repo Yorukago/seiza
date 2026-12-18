@@ -50,6 +50,7 @@ const WHAT: &[(&str, &str, &str)] = &[
     ("seiza-shot area", "screenshot an area", "Capture"),
     ("seiza-shot screen", "screenshot the screen", "Capture"),
     ("seiza-shot record", "record the screen", "Capture"),
+    ("seiza-pick", "pick a colour from the screen", "Capture"),
     ("wpctl set-volume -l", "volume up", "Media"),
     ("wpctl set-volume", "volume down", "Media"),
     ("wpctl set-mute", "mute", "Media"),
