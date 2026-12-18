@@ -9,6 +9,7 @@ mod ui;
 
 use std::{
     ffi::{c_char, c_int, c_void, CString},
+    io::Write,
     sync::mpsc::{channel, Receiver},
     time::Duration,
 };
@@ -213,7 +214,9 @@ impl Lock {
 }
 
 impl SessionLockHandler for Lock {
-    fn locked(&mut self, _: &Connection, _: &QueueHandle<Self>, _: SessionLock) {}
+    fn locked(&mut self, _: &Connection, _: &QueueHandle<Self>, _: SessionLock) {
+        let _ = writeln!(std::io::stdout(), "locked"); // seiza-sleep waits for this; nobody else needs to be listening
+    }
     fn finished(&mut self, _: &Connection, _: &QueueHandle<Self>, _: SessionLock) {
         if self.session_lock.is_some() {
             eprintln!("seiza-lock: the compositor would not (or no longer will) lock the session");
