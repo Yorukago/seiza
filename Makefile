@@ -55,6 +55,7 @@ PREFIX ?= $(HOME)/.local
 install: seiza
 	cargo build --release --manifest-path satellites/Cargo.toml
 	install -Dm755 seiza $(PREFIX)/bin/seiza
+	ln -sf seiza $(PREFIX)/bin/seizactl
 	install -Dm755 satellites/target/release/seiza-starfield $(PREFIX)/bin/seiza-starfield
 	install -Dm755 satellites/target/release/seiza-bar $(PREFIX)/bin/seiza-bar
 	install -Dm755 satellites/target/release/seiza-session $(PREFIX)/bin/seiza-session
