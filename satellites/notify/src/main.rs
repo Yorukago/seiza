@@ -442,6 +442,46 @@ impl Server {
     }
 }
 
+const BATTERY_ID: u32 = u32::MAX; // one fixed toast, so a worse warning replaces the last
+
+/// 0 fine, 1 low (20% or less), 2 critical (10% or less). A charger always means fine.
+fn battery_level(pct: u32, charging: bool) -> u8 {
+    match (charging, pct) {
+        (true, _) => 0,
+        (_, 0..=10) => 2,
+        (_, 11..=20) => 1,
+        _ => 0,
+    }
+}
+
+/// The level to remember and the toast for a level that just got worse. Plugging in starts the warnings over.
+fn battery_alert(seen: u8, pct: u32, charging: bool) -> (u8, Option<Toast>) {
+    let level = battery_level(pct, charging);
+    if level <= seen {
+        return (level, None);
+    }
+    let (summary, body, ttl) = if level == 2 { ("Battery very low", format!("{pct}% left, plug in now"), 30) } else { ("Battery low", format!("{pct}% left, plug in soon"), 10) };
+    (level, Some(Toast { id: BATTERY_ID, app: "battery".into(), summary: summary.into(), body, critical: level == 2, born: Instant::now(), ttl: Duration::from_secs(ttl) }))
+}
+
+/// Looks at the battery once a minute and raises a toast through the same queue D-Bus callers use.
+fn watch_battery(tx: Sender<Msg>, conn: Connection, qh: QueueHandle<Notify>) {
+    let mut seen = 0;
+    loop {
+        if let Some((pct, charging)) = seiza_common::sys::read_battery() {
+            let (level, alert) = battery_alert(seen, pct, charging);
+            seen = level;
+            if let Some(t) = alert
+                && tx.send(Msg::Show(t)).is_ok()
+            {
+                conn.display().sync(&qh, Wake);
+                let _ = conn.flush();
+            }
+        }
+        std::thread::sleep(Duration::from_secs(60));
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--dump") {
@@ -472,6 +512,7 @@ fn main() {
     layer.commit();
 
     let (tx, rx) = channel();
+    let tx_battery = tx.clone();
     let server = Server { next: AtomicU32::new(1), tx: Mutex::new(tx), conn: conn.clone(), qh: qh.clone() };
     let bus = zbus::blocking::connection::Builder::session()
         .and_then(|b| b.name(IFACE))
@@ -500,6 +541,10 @@ fn main() {
         rx,
         bus: Some(bus),
     };
+    std::thread::spawn({
+        let (conn, qh) = (conn.clone(), qh.clone());
+        move || watch_battery(tx_battery, conn, qh)
+    });
     loop {
         event_queue.blocking_dispatch(&mut app).unwrap();
     }
@@ -548,6 +593,19 @@ mod tests {
         assert_eq!(hit(&boxes, 10.0, 10.0), None, "the rest of the toast lets clicks through");
         let (_, (x0, y0, ..)) = boxes[0];
         assert_eq!(hit(&boxes, x0 + 1.0, y0 + 1.0), Some(7));
+    }
+
+    #[test]
+    fn battery_warns_once_per_level_and_a_charger_starts_over() {
+        assert_eq!([battery_level(50, false), battery_level(20, false), battery_level(10, false), battery_level(5, true)], [0, 1, 2, 0]);
+        let (seen, t) = battery_alert(0, 20, false);
+        assert_eq!((seen, t.as_ref().map(|t| t.critical)), (1, Some(false)));
+        assert!(battery_alert(seen, 18, false).1.is_none(), "the same level is not repeated");
+        let (seen, t) = battery_alert(seen, 10, false);
+        assert_eq!((seen, t.map(|t| t.critical)), (2, Some(true)));
+        let (seen, none) = battery_alert(seen, 12, true);
+        assert!(seen == 0 && none.is_none());
+        assert!(battery_alert(seen, 15, false).1.is_some(), "after charging, the next drop warns again");
     }
 
     #[test]

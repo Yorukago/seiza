@@ -697,6 +697,11 @@ impl Canvas {
         }
     }
 
+    /// A lightning bolt: "power profile".
+    pub fn icon_bolt(&mut self, cx: f32, cy: f32, r: f32, c: Rgba) {
+        self.polyline(&[(cx + 0.3 * r, cy - r), (cx - 0.5 * r, cy + 0.15 * r), (cx + 0.1 * r, cy + 0.15 * r), (cx - 0.3 * r, cy + r)], (r * 0.28).max(1.8), c);
+    }
+
     /// A bell.
     pub fn icon_bell(&mut self, cx: f32, cy: f32, r: f32, c: Rgba) {
         self.shape(cx, cy, r * 1.1, c, |x, y| {

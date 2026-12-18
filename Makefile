@@ -30,7 +30,11 @@ src/xdg-shell-protocol.h:
 src/wlr-layer-shell-unstable-v1-protocol.h: protocols/wlr-layer-shell-unstable-v1.xml
 	wayland-scanner server-header $< $@
 
-seiza: $(ALL_SRC) $(wildcard src/*.h) src/figures-builtin.h src/xdg-shell-protocol.h src/wlr-layer-shell-unstable-v1-protocol.h
+# Same for the output power protocol (wlroots' wlr_output_power_management_v1.h includes it).
+src/wlr-output-power-management-unstable-v1-protocol.h: protocols/wlr-output-power-management-unstable-v1.xml
+	wayland-scanner server-header $< $@
+
+seiza: $(ALL_SRC) $(wildcard src/*.h) src/figures-builtin.h src/xdg-shell-protocol.h src/wlr-layer-shell-unstable-v1-protocol.h src/wlr-output-power-management-unstable-v1-protocol.h
 	$(CC) $(CFLAGS) $(ALL_SRC) -o $@ $(LDLIBS)
 
 # The nested compositor doesn't inherit Hyprland's keyboard layout, so pass it
@@ -84,6 +88,7 @@ install: seiza
 	install -Dm755 scripts/seiza-update $(PREFIX)/bin/seiza-update
 	mkdir -p $(PREFIX)/share/seiza && echo '$(CURDIR)' > $(PREFIX)/share/seiza/source
 	install -Dm755 scripts/seiza-shot $(PREFIX)/bin/seiza-shot
+	install -Dm755 scripts/seiza-pick $(PREFIX)/bin/seiza-pick
 	install -Dm755 scripts/seiza-doctor $(PREFIX)/bin/seiza-doctor
 	install -Dm755 scripts/seiza-wallpaper $(PREFIX)/bin/seiza-wallpaper
 	install -Dm755 scripts/seiza-clip-store $(PREFIX)/bin/seiza-clip-store

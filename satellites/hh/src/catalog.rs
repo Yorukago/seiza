@@ -87,11 +87,25 @@ pub fn parse_conf(text: &str) -> Vec<Pal> {
         .collect()
 }
 
-/// Everything, your Custom palettes first.
+/// Where scripts/seiza-pick keeps the colours it picked, one #rrggbb a line.
+fn picked_path() -> PathBuf {
+    let base = std::env::var("XDG_STATE_HOME").unwrap_or_else(|_| format!("{}/.local/state", std::env::var("HOME").unwrap_or_default()));
+    PathBuf::from(base).join("seiza/picked")
+}
+
+/// The last five colours picked as a palette; none until five have been picked. Malformed lines are skipped.
+pub fn parse_picked(text: &str) -> Option<Pal> {
+    let cols: Vec<C> = text.lines().filter_map(hex).collect();
+    let colors: [C; 5] = cols.get(cols.len().checked_sub(5)?..)?.try_into().ok()?;
+    Some(Pal { name: "Picked".into(), mood: "the last five colours you picked".into(), collection: "Picked".into(), colors, fav: false })
+}
+
+/// Everything, the colours you picked and your Custom palettes first.
 pub fn load() -> Vec<Pal> {
     let read = |f: &str| std::fs::read_to_string(hh_dir().join(f)).unwrap_or_default();
     let favs = read("favorites");
-    let mut all = parse_conf(&read("palettes.conf"));
+    let mut all: Vec<Pal> = std::fs::read_to_string(picked_path()).ok().and_then(|t| parse_picked(&t)).into_iter().collect();
+    all.extend(parse_conf(&read("palettes.conf")));
     all.extend(builtin());
     for p in &mut all {
         p.fav = favs.lines().any(|l| l.trim() == p.name);
@@ -138,6 +152,13 @@ mod tests {
         let p = parse_conf("# mine\n\nTerminal Dusk|Muted purples|1a1b26,414868,#7aa2f7,bb9af7,c0caf5\nshort|x|111111,222222\nbad|x|zz1111,222222,333333,444444,555555\n");
         assert_eq!(p.len(), 1);
         assert_eq!((p[0].name.as_str(), p[0].collection.as_str(), p[0].colors[2]), ("Terminal Dusk", "Custom", [0x7a, 0xa2, 0xf7]));
+    }
+
+    #[test]
+    fn picked_colours_become_a_palette_after_five() {
+        assert!(parse_picked("#112233\n#445566\n#778899\n#aabbcc\n").is_none());
+        let p = parse_picked("#000000\nnot a colour\n#112233\n#445566\n#778899\n#aabbcc\n#ddeeff\n").unwrap();
+        assert_eq!((p.collection.as_str(), p.colors[0], p.colors[4]), ("Picked", [0x11, 0x22, 0x33], [0xdd, 0xee, 0xff]));
     }
 
     #[test]

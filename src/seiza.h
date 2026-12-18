@@ -44,6 +44,13 @@
 #include "camera.h"
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
+#include <wlr/types/wlr_idle_notify_v1.h>
+#include <wlr/types/wlr_output_power_management_v1.h>
+#include <wlr/types/wlr_single_pixel_buffer_v1.h>
+#include <wlr/types/wlr_xdg_foreign_registry.h>
+#include <wlr/types/wlr_xdg_foreign_v1.h>
+#include <wlr/types/wlr_xdg_foreign_v2.h>
+#include <wlr/types/wlr_output_management_v1.h>
 #include <wlr/types/wlr_pointer.h>
 #include <scenefx/types/wlr_scene.h>
 #include <scenefx/render/fx_renderer/fx_renderer.h>
@@ -59,6 +66,7 @@
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_xcursor_manager.h>
 #include <wlr/types/wlr_xdg_shell.h>
+#include <wlr/types/wlr_foreign_toplevel_management_v1.h>
 #include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/util/log.h>
 #include <xkbcommon/xkbcommon.h>
@@ -150,6 +158,12 @@ struct tinywl_server {
 	/* SEIZA: ext-session-lock. While locked, a black rect and the lock client's
 	 * surfaces cover everything and all input goes to the lock client. */
 	struct wlr_session_lock_manager_v1 *lock_mgr;
+	struct wlr_idle_notifier_v1 *idle_notifier; /* SEIZA: ext-idle-notify: swayidle, hypridle, chat apps */
+	struct wlr_output_power_manager_v1 *output_power; /* SEIZA: wlopm and swayidle switching a screen off */
+	struct wl_listener output_power_set_mode;
+	struct wlr_foreign_toplevel_manager_v1 *ftl_mgr; /* SEIZA: window lists for task bars and wlrctl */
+	struct wlr_output_manager_v1 *outmgr; /* SEIZA: wlr-randr, kanshi (outmgr.c) */
+	struct wl_listener outmgr_apply, outmgr_test;
 	struct wl_listener new_lock;
 	struct wlr_session_lock_v1 *lock;  /* the live lock client; NULL if none or it died */
 	struct wl_listener lock_new_surface, lock_unlock, lock_destroy;
@@ -228,6 +242,8 @@ struct tinywl_output {
 	int corner_r; /* radius the corners were built with */
 	/* SEIZA: this monitor's own view of the sky */
 	struct camera cam;
+	struct camera mag_prev; /* the camera before `seiza magnify`; valid while mag_zoom is set */
+	double mag_zoom;        /* the zoom magnify left it at; 0 = not magnified */
 	struct { /* a camera glide: world-space centre and zoom, from -> to */
 		bool on;
 		double t0, dur, cx0, cy0, z0, cx1, cy1, z1;
@@ -274,6 +290,9 @@ struct tinywl_toplevel {
 	struct wl_listener request_resize;
 	struct wl_listener request_maximize;
 	struct wl_listener request_fullscreen;
+	/* SEIZA: foreign-toplevel handle, only while mapped (ftl.c) */
+	struct wlr_foreign_toplevel_handle_v1 *ftl;
+	struct wl_listener ftl_activate, ftl_close, ftl_maximize, ftl_fullscreen, ftl_title, ftl_app;
 };
 
 struct seiza_layer {
@@ -430,6 +449,14 @@ void surface_deactivate(struct wlr_surface *surface);
 char *cfg_kdl(const struct tinywl_server *server, const char *part);
 void outputs_power(struct tinywl_server *server, bool on);
 void night_apply(struct tinywl_server *server);
+void output_power_init(struct tinywl_server *server);
+void night_output(struct wlr_output *o);
+void ftl_map(struct tinywl_toplevel *tl);
+void ftl_unmap(struct tinywl_toplevel *tl);
+void ftl_sync(struct tinywl_toplevel *tl);
+void ftl_sync_all(struct tinywl_server *server);
+void outmgr_init(struct tinywl_server *server);
+void outmgr_publish(struct tinywl_server *server);
 int night_tick(void *data);
 void idle_activity(struct tinywl_server *server);
 int idle_tick(void *data);

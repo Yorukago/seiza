@@ -93,6 +93,30 @@ fn run(cmd: &str, args: &[&str]) {
     let _ = Command::new(cmd).args(args).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
 }
 
+const PROFILES: [&str; 3] = ["power-saver", "balanced", "performance"];
+
+fn read_profile() -> Option<&'static str> {
+    let out = sh("powerprofilesctl", &["get"])?;
+    PROFILES.iter().copied().find(|p| *p == out.trim())
+}
+
+/// Switches to the next profile the machine accepts (one without a performance mode skips it) and returns it.
+fn cycle_profile(cur: &str) -> Option<&'static str> {
+    let at = PROFILES.iter().position(|p| *p == cur)?;
+    (1..PROFILES.len()).map(|k| PROFILES[(at + k) % PROFILES.len()]).find(|next| {
+        run("powerprofilesctl", &["set", next]);
+        read_profile() == Some(*next)
+    })
+}
+
+fn profile_name(p: &str) -> &'static str {
+    match p {
+        "power-saver" => "saver",
+        "performance" => "perf",
+        _ => "balanced",
+    }
+}
+
 /// "Volume: 0.42 [MUTED]" -> (0.42, true)
 fn parse_volume(s: &str) -> Option<(f32, bool)> {
     Some((s.split_whitespace().nth(1)?.parse().ok()?, s.contains("[MUTED]")))
@@ -338,6 +362,7 @@ struct State {
     bt: bool,
     mic_on: bool,
     quiet: bool, // do not disturb: seiza-notify reads it for every notification
+    profile: Option<&'static str>, // power profile ("power-saver", "balanced", "performance"); None without power-profiles-daemon
     awake: bool, // no idle dim, lock or screen off: the compositor looks for `awake_path`
     notes: Vec<Note>,
     now: u64,
@@ -366,6 +391,7 @@ impl State {
             bt: sh("bluetoothctl", &["show"]).is_some_and(|s| s.contains("Powered: yes")),
             mic_on: sh("wpctl", &["get-volume", "@DEFAULT_AUDIO_SOURCE@"]).and_then(|s| parse_volume(&s)).is_some_and(|(_, m)| !m),
             quiet: seiza_common::config::flag("panel", "quiet", false),
+            profile: read_profile(),
             awake: awake_path().exists(),
             notes: std::fs::read_to_string(notes_path()).map(|s| parse_notes(&s)).unwrap_or_default(),
             now: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()),
@@ -393,7 +419,7 @@ impl State {
 
     /// Tiles on show: all of them while editing, else the ones not hidden.
     fn shown(&self) -> Vec<usize> {
-        (0..TILES.len()).filter(|&i| self.edit || !self.hidden.iter().any(|h| h == TILES[i].0)).collect()
+        (0..TILES.len()).filter(|&i| self.edit || (!self.hidden.iter().any(|h| h == TILES[i].0) && (TILES[i].0 != "power" || self.profile.is_some()))).collect()
     }
 
     /// Edit mode: hide or show tile `i` and remember it.
@@ -424,6 +450,11 @@ impl State {
             3 => {
                 self.quiet = !self.quiet;
                 let _ = seiza_common::config::set("panel", "quiet", if self.quiet { "on" } else { "off" });
+            }
+            _ if TILES[i].0 == "power" => {
+                if let Some(next) = self.profile.and_then(cycle_profile) {
+                    self.profile = Some(next);
+                }
             }
             _ if TILES[i].0 == "awake" => {
                 let _ = if self.awake { std::fs::remove_file(awake_path()) } else { std::fs::write(awake_path(), "") };
@@ -471,7 +502,7 @@ fn along(x: f32) -> f32 {
 
 /// (id, label). The first `SWITCHES` are switches; the rest run `ACTIONS` (same order), but for the last, "awake".
 const SWITCHES: usize = 4;
-const TILES: [(&str, &str); 14] = [("wifi", "Wi-Fi"), ("bt", "Bluetooth"), ("mic", "Mic"), ("quiet", "quiet"), ("shot", "screenshot"), ("rec", "record"), ("clip", "clipboard"), ("sky", "overview"), ("reload", "reload"), ("lock", "lock"), ("settings", "settings"), ("music", "music"), ("pass", "passwords"), ("awake", "awake")];
+const TILES: [(&str, &str); 15] = [("wifi", "Wi-Fi"), ("bt", "Bluetooth"), ("mic", "Mic"), ("quiet", "quiet"), ("shot", "screenshot"), ("rec", "record"), ("clip", "clipboard"), ("sky", "overview"), ("reload", "reload"), ("lock", "lock"), ("settings", "settings"), ("music", "music"), ("pass", "passwords"), ("awake", "awake"), ("power", "power")];
 const ACTIONS: [(&str, &[&str]); 9] = [
     ("seiza-shot", &["area"]),
     ("seiza-shot", &["record", "screen"]),
@@ -703,7 +734,7 @@ fn render(st: &State, h: u32, hover: Option<Hit>, fonts: &mut Fonts) -> (Canvas,
             let lit = hover == Some(Hit::Tile(i));
             cv.round_rect(cx - 23.0, y, 46.0, 46.0, 23.0, rgba(if lit { p.star } else { p.text }, if lit { 0.9 } else { 0.22 }));
             cv.round_rect(cx - 22.0, y + 1.0, 44.0, 44.0, 22.0, rgba(p.panel, 1.0));
-            if id == "awake" && st.awake {
+            if (id == "awake" && st.awake) || (id == "power" && st.profile.is_some_and(|p| p != "balanced")) {
                 cv.round_rect(cx - 22.0, y + 1.0, 44.0, 44.0, 22.0, rgba(p.dust, 1.0));
                 cv.round_rect(cx - 23.0, y, 46.0, 46.0, 23.0, rgba(p.star, 0.35));
             }
@@ -719,9 +750,10 @@ fn render(st: &State, h: u32, hover: Option<Hit>, fonts: &mut Fonts) -> (Canvas,
                 "settings" => cv.icon_gear(cx, iy, 11.0, fg),
                 "music" => cv.icon_note(cx, iy, 11.0, fg),
                 "pass" => cv.icon_key(cx, iy, 11.0, fg),
+                "power" => cv.icon_bolt(cx, iy, 11.0, fg),
                 _ => cv.icon_cup(cx, iy, 11.0, fg),
             }
-            let label = if st.edit && hid { "hidden" } else { name };
+            let label = if st.edit && hid { "hidden" } else if id == "power" { st.profile.map_or(name, profile_name) } else { name };
             let lw = tiny.width(label);
             tiny.draw(&mut cv, cx - lw / 2.0, y + 64.0, label, if hid { rgba(p.text, 0.3) } else { dim });
             hits.push(((cx - pitch / 2.0, y - 2.0, pitch, 74.0), Hit::Tile(i)));
@@ -1182,6 +1214,7 @@ fn main() {
             bt: false,
             mic_on: true,
             quiet: true,
+            profile: Some("performance"),
             awake: true,
             notes: parse_notes("1000\tnotify-send\tDownload finished\tdebian-13.iso\n1090\tseiza\tseiza.kdl has 1 mistake(s)\tline 12: unknown key zoom in the motion block"),
             now: 1100,
@@ -1323,16 +1356,20 @@ mod tests {
 
     #[test]
     fn hidden_tiles_leave_the_grid_until_editing() {
-        let mut st = State { vol: 0.5, muted: false, bright: None, wifi: false, bt: false, mic_on: true, quiet: false, awake: false, notes: vec![], now: 0, weather: String::new(), cal: None, hidden: vec!["rec".into()], edit: false, month: false, list: None, ask: None, status: "" };
+        let mut st = State { vol: 0.5, muted: false, bright: None, wifi: false, bt: false, mic_on: true, quiet: false, profile: Some("balanced"), awake: false, notes: vec![], now: 0, weather: String::new(), cal: None, hidden: vec!["rec".into()], edit: false, month: false, list: None, ask: None, status: "" };
         assert_eq!(st.shown().len(), TILES.len() - 1);
+        st.profile = None;
+        assert_eq!(st.shown().len(), TILES.len() - 2, "no power-profiles-daemon: no power tile");
+        st.profile = Some("balanced");
         st.edit = true;
         assert_eq!(st.shown().len(), TILES.len());
-        assert_eq!(TILES.len() - SWITCHES - 1, ACTIONS.len());
+        assert_eq!(TILES.len() - SWITCHES - 2, ACTIONS.len()); // awake and power are not programs
+        assert_eq!([profile_name("power-saver"), profile_name("balanced"), profile_name("performance")], ["saver", "balanced", "perf"]);
     }
 
     #[test]
     fn clicks_land_on_the_right_control() {
-        let st = State { vol: 0.5, muted: false, bright: Some(0.5), wifi: false, bt: false, mic_on: true, quiet: false, awake: false, notes: parse_notes("1\ta\ts\tb"), now: 5, weather: String::new(), cal: None, hidden: vec!["rec".into()], edit: false, month: false, list: None, ask: None, status: "" };
+        let st = State { vol: 0.5, muted: false, bright: Some(0.5), wifi: false, bt: false, mic_on: true, quiet: false, profile: Some("balanced"), awake: false, notes: parse_notes("1\ta\ts\tb"), now: 5, weather: String::new(), cal: None, hidden: vec!["rec".into()], edit: false, month: false, list: None, ask: None, status: "" };
         let (_, hits) = render(&st, 960, None, &mut Fonts::new());
         let at = |h: Hit| hits.iter().find(|(_, x)| *x == h).map(|(r, _)| (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0)).unwrap();
         for h in [Hit::Power, Hit::Mute, Hit::Volume, Hit::Brightness, Hit::Tile(0), Hit::Tile(2), Hit::Tile(3), Hit::Tile(4), Hit::Clear, Hit::Edit] {

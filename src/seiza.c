@@ -545,6 +545,7 @@ void focus_toplevel(struct tinywl_toplevel *toplevel) {
 	wl_list_for_each(tl, &server->toplevels, link) {
 		update_border(tl);
 	}
+	ftl_sync_all(server);
 }
 
 void keyboard_handle_modifiers(
@@ -698,6 +699,7 @@ int main(int argc, char *argv[]) {
 	wlr_data_control_manager_v1_create(server.wl_display); /* SEIZA: lets wl-paste --watch see the clipboard (make clipboard) */
 	/* SEIZA: screenshots (grim) and screen sharing (portals) */
 	wlr_screencopy_manager_v1_create(server.wl_display);
+	server.ftl_mgr = wlr_foreign_toplevel_manager_v1_create(server.wl_display);
 	server.relative_pointer = wlr_relative_pointer_manager_v1_create(server.wl_display);
 	server.constraints = wlr_pointer_constraints_v1_create(server.wl_display);
 	server.new_constraint.notify = server_new_constraint;
@@ -734,6 +736,12 @@ int main(int argc, char *argv[]) {
 	server.lock_tree = wlr_scene_tree_create(&server.scene->tree);
 	server.corner_tree = wlr_scene_tree_create(&server.scene->tree);
 	server.idle_inhibit = wlr_idle_inhibit_v1_create(server.wl_display);
+	server.idle_notifier = wlr_idle_notifier_v1_create(server.wl_display);
+	output_power_init(&server);
+	wlr_single_pixel_buffer_manager_v1_create(server.wl_display);
+	struct wlr_xdg_foreign_registry *foreign = wlr_xdg_foreign_registry_create(server.wl_display); /* a portal dialog attaches to the window that asked */
+	wlr_xdg_foreign_v1_create(server.wl_display, foreign);
+	wlr_xdg_foreign_v2_create(server.wl_display, foreign);
 	server.dim_rect = wlr_scene_rect_create(server.corner_tree, 1, 1, (float[4]){0, 0, 0, 0.6f});
 	wlr_scene_node_set_enabled(&server.dim_rect->node, false);
 	wl_list_init(&server.layer_surfaces);
@@ -783,6 +791,7 @@ int main(int argc, char *argv[]) {
 	wl_signal_add(&server.xdg_shell->events.new_toplevel, &server.new_xdg_toplevel);
 	wlr_viewporter_create(server.wl_display);
 	wlr_xdg_output_manager_v1_create(server.wl_display, server.output_layout);
+	outmgr_init(&server);
 	server.shortcuts_inhibit = wlr_keyboard_shortcuts_inhibit_v1_create(server.wl_display);
 	static struct wl_listener new_inhibitor = {.notify = server_new_shortcuts_inhibitor};
 	wl_signal_add(&server.shortcuts_inhibit->events.new_inhibitor, &new_inhibitor);

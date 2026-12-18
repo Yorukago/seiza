@@ -49,14 +49,54 @@ void outputs_power(struct tinywl_server *server, bool on) {
 	}
 }
 
+/* wlr-output-power-management: a tool (wlopm, swayidle) switches one screen off or on. Off counts as an idle sleep,
+ * so the next key or pointer move wakes the screens (idle_activity). */
+static void output_power_set_mode(struct wl_listener *listener, void *data) {
+	const struct wlr_output_power_v1_set_mode_event *e = data;
+	bool on = e->mode == ZWLR_OUTPUT_POWER_V1_MODE_ON;
+	struct wlr_output_state st;
+	wlr_output_state_init(&st);
+	wlr_output_state_set_enabled(&st, on);
+	wlr_output_commit_state(e->output, &st);
+	wlr_output_state_finish(&st);
+	if (on) {
+		wlr_output_schedule_frame(e->output);
+	} else {
+		g_off = true;
+	}
+}
+
+void output_power_init(struct tinywl_server *server) {
+	server->output_power = wlr_output_power_manager_v1_create(server->wl_display);
+	server->output_power_set_mode.notify = output_power_set_mode;
+	wl_signal_add(&server->output_power->events.set_mode, &server->output_power_set_mode);
+}
+
 /* Night light: the screens' colour follows the schedule in seiza.kdl (night { temp; from; to }), or `seiza night on|off|auto`.
- * The scene hands this colour table (g_night_tr) to the output: a real display applies it in hardware; whether a nested or headless one does is up to its backend. */
+ * The colour table (g_night_tr) is committed straight to each output, so a real display takes it into its gamma hardware.
+ * It cannot go through the scene: scenefx's renderer ignores a colour transform handed to the scene. */
 static double g_night_temp;                   /* kelvin at full warmth; 0 = no schedule */
 static int g_night_from = 20 * 60, g_night_to = 7 * 60; /* minutes of the day */
 int g_night_force = -1;                /* -1 follow the schedule, 0 off, 1 on */
 static double g_night_last = 6500;            /* the temperature the screens were last set to */
 struct wlr_color_transform *g_night_tr; /* NULL = colours untouched */
 struct wl_event_source *g_night_timer;
+
+/* Gives one output the current colour table (NULL = daylight). A backend without gamma support just refuses the commit. */
+void night_output(struct wlr_output *o) {
+	static bool used; /* a colour table was set at least once, so daylight needs an explicit reset */
+	used |= g_night_tr != NULL;
+	if (!used) {
+		return;
+	}
+	struct wlr_output_state st;
+	wlr_output_state_init(&st);
+	wlr_output_state_set_color_transform(&st, g_night_tr);
+	if (!wlr_output_commit_state(o, &st)) {
+		wlr_log(WLR_DEBUG, "night light: %s refused the colour table", o->name);
+	}
+	wlr_output_state_finish(&st);
+}
 
 void night_apply(struct tinywl_server *server) {
 	double f = g_night_force >= 0 ? g_night_force : 0;
@@ -87,7 +127,10 @@ void night_apply(struct tinywl_server *server) {
 		}
 		g_night_tr = wlr_color_transform_init_lut_3x1d(256, lut[0], lut[1], lut[2]);
 	}
-	frames_all(server);
+	struct tinywl_output *o;
+	wl_list_for_each(o, &server->outputs, link) {
+		night_output(o->wlr_output);
+	}
 }
 
 int night_tick(void *data) {
@@ -99,6 +142,7 @@ int night_tick(void *data) {
 /* Any key, pointer move, button or scroll: the idle clock starts over, the dim lifts and sleeping screens wake. */
 void idle_activity(struct tinywl_server *server) {
 	g_last_input_ms = now_ms();
+	wlr_idle_notifier_v1_notify_activity(server->idle_notifier, server->seat); /* ext-idle-notify clients start over too */
 	if (g_off) {
 		outputs_power(server, true);
 	}
@@ -117,9 +161,11 @@ static bool kept_awake(void) {
 
 int idle_tick(void *data) {
 	struct tinywl_server *server = data;
-	if (kept_awake() || !wl_list_empty(&server->idle_inhibit->inhibitors)) {
+	bool awake = kept_awake() || !wl_list_empty(&server->idle_inhibit->inhibitors);
+	if (awake) {
 		g_last_input_ms = now_ms(); /* shortcut: any inhibitor counts, even from a hidden window; upgrade if that bites */
 	}
+	wlr_idle_notifier_v1_set_inhibited(server->idle_notifier, awake); /* shortcut: only while an idle time is set (this tick runs then); needs the inhibitor signals to follow it with none set */
 	int64_t idle = (now_ms() - g_last_input_ms) / 1000;
 	if (server->idle_dim > 0 && idle >= server->idle_dim && !g_dimmed) {
 		g_dimmed = true;
