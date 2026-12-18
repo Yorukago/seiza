@@ -1,6 +1,17 @@
 /* SEIZA: keyboards, new input devices, key bindings, seat requests. */
 #include "seiza.h"
 
+/* True while the focused window holds the shortcuts for itself. */
+static bool shortcuts_inhibited(struct tinywl_server *server) {
+	struct wlr_keyboard_shortcuts_inhibitor_v1 *i;
+	wl_list_for_each(i, &server->shortcuts_inhibit->inhibitors, link) {
+		if (i->active && i->surface == server->seat->keyboard_state.focused_surface) {
+			return true;
+		}
+	}
+	return false;
+}
+
 /* Run the binding for this key combo, if there is one. True if it was one. */
 bool handle_keybinding(struct tinywl_server *server, uint32_t mods, xkb_keysym_t sym) {
 	/* Super+Escape (and Alt+Escape) always quit, even if the keys file is broken or rebinds them. */
@@ -9,7 +20,7 @@ bool handle_keybinding(struct tinywl_server *server, uint32_t mods, xkb_keysym_t
 		return true;
 	}
 	const struct binding *b = keys_find(&server->keys, mods, sym);
-	if (!b || server->locked) { /* a locked session gets no compositor keys, only the lock client */
+	if (!b || server->locked || shortcuts_inhibited(server)) { /* a locked session gets no compositor keys, only the lock client */
 		return false;
 	}
 	char reply[128];

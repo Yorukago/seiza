@@ -50,6 +50,7 @@
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_session_lock_v1.h>
 #include <wlr/types/wlr_idle_inhibit_v1.h>
+#include <wlr/types/wlr_keyboard_shortcuts_inhibit_v1.h>
 #include <wlr/xwayland.h>
 #include <wlr/types/wlr_viewporter.h>
 #include <wlr/types/wlr_cursor_shape_v1.h>
@@ -155,6 +156,8 @@ struct tinywl_server {
 	struct wlr_scene_tree *lock_tree;
 	struct wlr_scene_rect *lock_bg;
 	bool locked;
+	/* SEIZA: a VM or remote desktop may ask for the shortcuts while it has the keyboard. */
+	struct wlr_keyboard_shortcuts_inhibit_manager_v1 *shortcuts_inhibit;
 	int links[CONST_LINKS_MAX][2]; /* threads between stars, as indexes in creation order */
 	int nlinks;
 	struct wlr_xwayland *xwayland;

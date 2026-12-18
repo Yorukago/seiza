@@ -597,6 +597,10 @@ static void log_to_file(void) {
 	}
 }
 
+static void server_new_shortcuts_inhibitor(struct wl_listener *listener, void *data) {
+	wlr_keyboard_shortcuts_inhibitor_v1_activate(data); /* every request is granted; it only holds while focused */
+}
+
 int main(int argc, char *argv[]) {
 	/* `seiza validate` checks ~/.config/seiza/seiza.kdl; it needs no running compositor. */
 	if (argc == 2 && !strcmp(argv[1], "validate")) {
@@ -770,6 +774,9 @@ int main(int argc, char *argv[]) {
 	wl_signal_add(&server.xdg_shell->events.new_toplevel, &server.new_xdg_toplevel);
 	wlr_viewporter_create(server.wl_display);
 	wlr_xdg_output_manager_v1_create(server.wl_display, server.output_layout);
+	server.shortcuts_inhibit = wlr_keyboard_shortcuts_inhibit_v1_create(server.wl_display);
+	static struct wl_listener new_inhibitor = {.notify = server_new_shortcuts_inhibitor};
+	wl_signal_add(&server.shortcuts_inhibit->events.new_inhibitor, &new_inhibitor);
 	server.lock_mgr = wlr_session_lock_manager_v1_create(server.wl_display);
 	server.new_lock.notify = server_new_lock;
 	wl_signal_add(&server.lock_mgr->events.new_lock, &server.new_lock);
