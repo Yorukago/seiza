@@ -228,6 +228,8 @@ struct tinywl_output {
 	int corner_r; /* radius the corners were built with */
 	/* SEIZA: this monitor's own view of the sky */
 	struct camera cam;
+	struct camera mag_prev; /* the camera before `seiza magnify`; valid while mag_zoom is set */
+	double mag_zoom;        /* the zoom magnify left it at; 0 = not magnified */
 	struct { /* a camera glide: world-space centre and zoom, from -> to */
 		bool on;
 		double t0, dur, cx0, cy0, z0, cx1, cy1, z1;

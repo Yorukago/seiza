@@ -161,6 +161,7 @@ pub const OPTS: &[Opt] = &[
 pub const ACTIONS: &[(&str, usize, usize, &str)] = &[
     ("pan", 2, 2, "move the camera by dx dy"),
     ("zoom-reset", 0, 0, "back to zoom 1"),
+    ("magnify", 0, 0, "zoom in 2x at the pointer; again to go back"),
     ("overview", 0, 0, "zoom out to the whole constellation"),
     ("goto", 1, 1, "fly to star N"),
     ("new-star", 0, 0, "add a star here"),

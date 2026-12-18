@@ -42,6 +42,7 @@ struct cmd_ops {
 	int  (*keymap)(void *ud, const char *layout);    /* every keyboard to this xkb layout ("pt", "br", "us"...); -1 if xkb does not know it */
 	int  (*keymap_next)(void *ud);                   /* every keyboard to the next layout of a list like "pt,us" (wraps round) */
 	int  (*focus_output)(void *ud, const char *name); /* put the pointer in the middle of that output, so pan, zoom and star keys act there; -1 if there is none */
+	void (*magnify)(void *ud);                       /* zoom in 2x at the pointer; called again, back to the camera it left */
 };
 
 /* Run one command line. `seiza <verb> [args]` goes to the ops table; any other
