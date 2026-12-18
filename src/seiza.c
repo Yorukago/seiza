@@ -785,6 +785,7 @@ int main(int argc, char *argv[]) {
 	wl_signal_add(&server.xdg_shell->events.new_toplevel, &server.new_xdg_toplevel);
 	wlr_viewporter_create(server.wl_display);
 	wlr_xdg_output_manager_v1_create(server.wl_display, server.output_layout);
+	outmgr_init(&server);
 	server.shortcuts_inhibit = wlr_keyboard_shortcuts_inhibit_v1_create(server.wl_display);
 	static struct wl_listener new_inhibitor = {.notify = server_new_shortcuts_inhibitor};
 	wl_signal_add(&server.shortcuts_inhibit->events.new_inhibitor, &new_inhibitor);
