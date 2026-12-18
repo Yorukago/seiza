@@ -9,6 +9,7 @@ pub const COMMANDS: Cards = &[
         ("seiza pan DX DY", "move the camera by that many pixels"),
         ("seiza zoom-reset", "back to full size"),
         ("seiza magnify", "zoom in 2x at the pointer; again goes back"),
+        ("seiza window-rects", "write each window's on-screen box to a file, for seiza-shot window"),
         ("seiza goto N", "fly to star number N"),
         ("seiza new-star", "make a star next to the current one"),
         ("seiza delete-star [N]", "delete star N (default: current); it must be empty"),
