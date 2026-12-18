@@ -44,6 +44,7 @@
 #include "camera.h"
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
+#include <wlr/types/wlr_output_management_v1.h>
 #include <wlr/types/wlr_pointer.h>
 #include <scenefx/types/wlr_scene.h>
 #include <scenefx/render/fx_renderer/fx_renderer.h>
@@ -150,6 +151,8 @@ struct tinywl_server {
 	/* SEIZA: ext-session-lock. While locked, a black rect and the lock client's
 	 * surfaces cover everything and all input goes to the lock client. */
 	struct wlr_session_lock_manager_v1 *lock_mgr;
+	struct wlr_output_manager_v1 *outmgr; /* SEIZA: wlr-randr, kanshi (outmgr.c) */
+	struct wl_listener outmgr_apply, outmgr_test;
 	struct wl_listener new_lock;
 	struct wlr_session_lock_v1 *lock;  /* the live lock client; NULL if none or it died */
 	struct wl_listener lock_new_surface, lock_unlock, lock_destroy;
@@ -430,6 +433,8 @@ void surface_deactivate(struct wlr_surface *surface);
 char *cfg_kdl(const struct tinywl_server *server, const char *part);
 void outputs_power(struct tinywl_server *server, bool on);
 void night_apply(struct tinywl_server *server);
+void outmgr_init(struct tinywl_server *server);
+void outmgr_publish(struct tinywl_server *server);
 int night_tick(void *data);
 void idle_activity(struct tinywl_server *server);
 int idle_tick(void *data);

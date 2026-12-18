@@ -208,6 +208,7 @@ void arrange_outputs(struct tinywl_server *server) {
 	wl_list_for_each(o, &server->outputs, link) {
 		place_corners(o);
 	}
+	outmgr_publish(server);
 }
 
 void screen_cfg_load(struct tinywl_server *server) {
