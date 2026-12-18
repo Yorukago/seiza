@@ -545,6 +545,7 @@ void focus_toplevel(struct tinywl_toplevel *toplevel) {
 	wl_list_for_each(tl, &server->toplevels, link) {
 		update_border(tl);
 	}
+	ftl_sync_all(server);
 }
 
 void keyboard_handle_modifiers(
@@ -698,6 +699,7 @@ int main(int argc, char *argv[]) {
 	wlr_data_control_manager_v1_create(server.wl_display); /* SEIZA: lets wl-paste --watch see the clipboard (make clipboard) */
 	/* SEIZA: screenshots (grim) and screen sharing (portals) */
 	wlr_screencopy_manager_v1_create(server.wl_display);
+	server.ftl_mgr = wlr_foreign_toplevel_manager_v1_create(server.wl_display);
 	server.relative_pointer = wlr_relative_pointer_manager_v1_create(server.wl_display);
 	server.constraints = wlr_pointer_constraints_v1_create(server.wl_display);
 	server.new_constraint.notify = server_new_constraint;
