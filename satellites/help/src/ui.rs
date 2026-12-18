@@ -28,6 +28,7 @@ const WHAT: &[(&str, &str, &str)] = &[
     ("seiza quit", "leave Seiza", "Session"),
     ("seiza pan", "pan the camera", "Sky"),
     ("seiza zoom-reset", "reset the zoom", "Sky"),
+    ("seiza magnify", "magnify at the pointer", "Sky"),
     ("seiza overview", "see every star", "Sky"),
     ("seiza new-star", "make a new star", "Sky"),
     ("seiza delete-star", "delete this star", "Sky"),

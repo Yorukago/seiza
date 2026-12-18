@@ -398,6 +398,26 @@ static void op_zoom_reset(void *ud) {
 	relayout_all(server);
 }
 
+/* Screen magnifier: zoom in 2x around the pointer; again, and the camera goes back to exactly where it was.
+ * shortcut: a toggle, not hold-to-zoom (binds only see key presses); needs key-release binds to hold. */
+static void op_magnify(void *ud) {
+	struct tinywl_server *server = ud;
+	struct tinywl_output *o = active_output(server);
+	if (!o || o->overview) {
+		return;
+	}
+	if (o->mag_zoom > 0 && o->cam.zoom == o->mag_zoom) { /* still the magnified view: Super+0 or a scroll zoom ends it */
+		anim_cancel(o);
+		o->cam = o->mag_prev;
+		o->mag_zoom = 0;
+		relayout_all(server);
+		return;
+	}
+	o->mag_prev = o->cam;
+	zoom_at(o, 2.0);
+	o->mag_zoom = o->cam.zoom;
+}
+
 /* The window switcher and Alt-Tab only know the windows of the output the pointer is on. */
 static bool on_active_output(struct tinywl_server *server, const struct tinywl_toplevel *tl) {
 	return tl->home == active_output(server);
@@ -711,5 +731,5 @@ const struct cmd_ops seiza_ops = {
 	op_reload_config, op_quit, op_pan, op_zoom_reset, op_cycle_window, op_spawn,
 	op_move_window, op_resize_window, op_close_window, op_goto_star, op_help, op_focus_dir,
 	op_toggle_maximize, op_set_figure, op_rename_star, op_add_star_at, op_move_star, op_debug_windows, op_debug_pointer, op_toggle_link,
-	op_switcher, op_focus_window, op_toggle_tile, op_night, op_keymap, op_keymap_next, op_focus_output,
+	op_switcher, op_focus_window, op_toggle_tile, op_night, op_keymap, op_keymap_next, op_focus_output, op_magnify,
 };

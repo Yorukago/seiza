@@ -14,6 +14,7 @@ const char KEYS_DEFAULT[] =
 	"Super+Up      = seiza pan 0 -100\n"
 	"Super+Down    = seiza pan 0 100\n"
 	"Super+0       = seiza zoom-reset\n"
+	"Super+z       = seiza magnify\n"
 	"Super+o       = seiza overview\n"
 	"Super+n       = seiza new-star\n"
 	"Super+x       = seiza delete-star\n"
