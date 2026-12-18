@@ -56,6 +56,7 @@ const char KEYS_DEFAULT[] =
 	"Super+p       = seiza-shot area\n"
 	"Super+Shift+p = seiza-shot screen\n"
 	"Super+Ctrl+p  = seiza-shot record\n"
+	"Super+Shift+c = seiza-pick\n"
 	"Super+q       = seiza close-window\n"
 	"Super+m       = seiza maximize\n"
 	"Super+t       = seiza tile\n"

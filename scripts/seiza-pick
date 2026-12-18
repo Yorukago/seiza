@@ -1,0 +1,14 @@
+#!/bin/sh
+# seiza-pick [X,Y]: click a pixel anywhere on screen (or name it as X,Y); its colour, #rrggbb, goes to the
+# clipboard and into $XDG_STATE_HOME/seiza/picked. seiza-hh shows the last five picks as a "Picked" palette.
+if [ -n "$1" ]; then p="$1 1x1"; else p=$(slurp -p) || exit 0; fi
+c=$(grim -g "$p" -t ppm - | tail -c 3 | od -An -tx1 | tr -d ' \n')
+[ ${#c} = 6 ] || { notify-send "Colour picker" "could not read that pixel" 2>/dev/null; exit 1; }
+printf '#%s' "$c" | wl-copy
+dir="${XDG_STATE_HOME:-$HOME/.local/state}/seiza"
+mkdir -p "$dir"
+echo "#$c" >> "$dir/picked"
+tail -n 20 "$dir/picked" > "$dir/picked.tmp" && mv "$dir/picked.tmp" "$dir/picked"
+n=$(wc -l < "$dir/picked")
+notify-send "Picked #$c" "$([ "$n" -ge 5 ] && echo 'the last five are a palette in seiza-hh' || echo "$n of 5 for a palette in seiza-hh")" 2>/dev/null
+exit 0
