@@ -156,6 +156,7 @@ pub fn pages() -> Vec<Page> {
                 tog("widgets/agenda", "agenda", "next events; set the calendar below", "0"),
                 tog("widgets/updates", "updates", "pacman and yay updates waiting; click the card to upgrade", "0"),
                 tog("widgets/voyager", "voyager 1", "how far it is from us now, worked out offline", "0"),
+                tog("widgets/pomodoro", "pomodoro", "25 minute focus timer with breaks", "0"),
             ]),
             card("weather", vec![
                 row("weather/place", "city", "like Lisbon; empty guesses from your address", Ctl::Path, ""),
@@ -271,7 +272,7 @@ fn with_voice(text: &str, val: &str) -> String {
     out.join("\n") + "\n"
 }
 
-const WIDGET_NAMES: [&str; 8] = ["clock", "calendar", "system", "media", "weather", "agenda", "updates", "voyager"];
+const WIDGET_NAMES: [&str; 9] = ["clock", "calendar", "system", "media", "weather", "agenda", "updates", "voyager", "pomodoro"];
 
 /// The widgets file for the cards that are switched on, in the fixed order.
 pub fn widgets_file(on: impl Fn(&str) -> bool) -> String {
