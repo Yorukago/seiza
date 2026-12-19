@@ -713,7 +713,7 @@ static int op_focus_window(void *ud, int n) {
 	struct tinywl_server *server = ud;
 	struct tinywl_toplevel *tl;
 	wl_list_for_each(tl, &server->toplevels, link) {
-		if (on_active_output(server, tl) && --n == 0) {
+		if (on_active_output(server, tl) && !tl_scratch(tl) && --n == 0) {
 			if (tl->star && tl->home && tl->star != tl->home->current_star) {
 				fly_to_star(tl->home, tl->star);
 			}

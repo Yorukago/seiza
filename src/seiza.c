@@ -517,12 +517,18 @@ void scratch_place(struct tinywl_toplevel *tl) {
 		toplevel_set_mode(tl, 0);
 	}
 	struct wlr_box u = o->usable, f = o->full;
-	double z = o->cam.zoom;
+	struct camera cam = o->cam;
+	if (o->anim.on) { /* mid-glide: where the camera will be, not where it is */
+		double sx, sy;
+		output_half(o, &sx, &sy);
+		cam = (struct camera){o->anim.cx1 * o->anim.z1 - sx, o->anim.cy1 * o->anim.z1 - sy, o->anim.z1};
+	}
+	double z = cam.zoom;
 	tl->hidden = false;
 	tl->home = o;
 	tl->star = o->current_star ? o->current_star : tl->star;
-	tl->wx = (o->cam.x + u.x - f.x) / z;
-	tl->wy = (o->cam.y + u.y - f.y) / z;
+	tl->wx = (cam.x + u.x - f.x) / z;
+	tl->wy = (cam.y + u.y - f.y) / z;
 	tl_set_size(tl, u.width / z, u.height * 0.45 / z);
 	layout_toplevel(tl);
 }
