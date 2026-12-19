@@ -113,6 +113,13 @@ struct Polled {
     unread: usize, // notifications the panel has not shown yet
 }
 
+// Waits on a thread so a finished program does not stay behind as a zombie.
+fn launch(cmd: &mut Command) {
+    if let Ok(mut child) = cmd.spawn() {
+        thread::spawn(move || child.wait());
+    }
+}
+
 /// Reads every 2 s, or soon after a poke (something changed the volume); returns the poke end.
 fn spawn_poller(cell: Arc<Mutex<Option<Polled>>>) -> mpsc::Sender<()> {
     let (poke, poked) = mpsc::channel::<()>();
@@ -620,13 +627,13 @@ impl PointerHandler for Bar {
                 && let Some(&(_, _, act)) = self.hits.iter().find(|&&(a, b, _)| x >= a && x < b) {
                     match act {
                         Act::Goto(i) => drop(seiza_common::command(&format!("seiza goto {}", i + 1))),
-                        Act::Media => drop(Command::new("playerctl").arg("play-pause").spawn()),
-                        Act::Shot => drop(Command::new("seiza-shot").arg("area").spawn()),
+                        Act::Media => launch(Command::new("playerctl").arg("play-pause")),
+                        Act::Shot => launch(Command::new("seiza-shot").arg("area")),
                         Act::Mic => {
                             wpctl(&["set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"]);
                             let _ = self.poke.send(());
                         }
-                        Act::Panel => drop(Command::new("seiza-panel").spawn()),
+                        Act::Panel => launch(&mut Command::new("seiza-panel")),
                     }
                     continue;
                 }
@@ -636,7 +643,7 @@ impl PointerHandler for Bar {
                     let _ = self.poke.send(());
                 }
                 PointerEventKind::Press { button: BTN_LEFT, .. } if x >= self.mode_hit.0 && x < self.mode_hit.1 => {
-                    let _ = Command::new("seiza-carousel").spawn(); // the constellation view is its own program (pressing again closes it)
+                    launch(&mut Command::new("seiza-carousel")); // the constellation view is its own program (pressing again closes it)
                 }
                 PointerEventKind::Axis { vertical, .. } if on_volume && vertical.absolute != 0.0 => {
                     // scrolling up (negative) raises it; -l 1.0 stops it at 100%
