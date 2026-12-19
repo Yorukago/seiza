@@ -942,6 +942,7 @@ int main(int argc, char *argv[]) {
 	wl_list_remove(&server.new_layer_surface.link);
 	wl_list_remove(&server.new_lock.link);
 	wl_list_remove(&new_deco.link); /* wlroots asserts that no listener is left on the manager when the display goes */
+	wl_list_remove(&new_inhibitor.link);
 	wl_list_remove(&server.new_constraint.link);
 	if (server.constraint) {
 		wl_list_remove(&server.constraint_destroy.link);
@@ -967,6 +968,9 @@ int main(int argc, char *argv[]) {
 	wl_list_remove(&server.start_drag.link);
 
 	wl_list_remove(&server.new_output.link);
+	wl_list_remove(&server.output_power_set_mode.link);
+	wl_list_remove(&server.outmgr_apply.link);
+	wl_list_remove(&server.outmgr_test.link);
 
 	/* The corner masks hang off the scene; output_destroy (run by the backend below) must not free them twice. */
 	struct tinywl_output *out;
