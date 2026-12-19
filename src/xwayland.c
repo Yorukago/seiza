@@ -107,6 +107,9 @@ void um_map(struct wl_listener *listener, void *data) {
 	struct tinywl_toplevel *owner = NULL, *t;
 	struct wlr_surface *under = u->server->seat->pointer_state.focused_surface;
 	wl_list_for_each(t, &u->server->toplevels, link) {
+		if (t->hidden) {
+			continue;
+		}
 		if (under && tl_surface(t) == under) {
 			owner = t;
 			break;

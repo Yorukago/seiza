@@ -141,7 +141,7 @@ void output_frame(struct wl_listener *listener, void *data) {
 	struct tinywl_toplevel *fs;
 	wl_list_for_each(fs, &output->server->toplevels, link) {
 		struct wlr_surface *fs_surf = tl_surface(fs);
-		covered |= fs->home == output && fs->mode == 2 && fs->star == output->current_star && fs_surf && fs_surf->mapped;
+		covered |= !fs->hidden && fs->home == output && fs->mode == 2 && fs->star == output->current_star && fs_surf && fs_surf->mapped;
 	}
 	set_chrome(output, !output->overview && !covered, !output->overview);
 

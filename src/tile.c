@@ -34,7 +34,7 @@ void tile_star(struct tinywl_server *server, struct star *s) {
 	int n = 0;
 	wl_list_for_each_reverse(tl, &server->all_toplevels, all_link) { /* the list has the newest first */
 		struct wlr_surface *surf = tl_surface(tl);
-		if (tl->star == s && tl->mode == 0 && surf && surf->mapped && tl_ready(tl) && n < g_tile.max) {
+		if (tl->star == s && !tl_scratch(tl) && tl->mode == 0 && surf && surf->mapped && tl_ready(tl) && n < g_tile.max) {
 			w[n++] = tl;
 		}
 	}

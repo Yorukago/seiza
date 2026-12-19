@@ -502,9 +502,34 @@ bool main_mod_held(struct tinywl_server *server) {
 	return kb && (wlr_keyboard_get_modifiers(kb) & WLR_MODIFIER_LOGO);
 }
 
+bool tl_scratch(const struct tinywl_toplevel *tl) {
+	const char *app = tl->xsurface ? tl->xsurface->class : tl->xdg_toplevel ? tl->xdg_toplevel->app_id : NULL;
+	return app && !strcmp(app, "seiza-scratch");
+}
+
+/* Full width of the usable area of the output in use and 45% of its height, at the top of what is on screen there. */
+void scratch_place(struct tinywl_toplevel *tl) {
+	struct tinywl_output *o = active_output(tl->server);
+	if (!o) {
+		return;
+	}
+	if (tl->mode) {
+		toplevel_set_mode(tl, 0);
+	}
+	struct wlr_box u = o->usable, f = o->full;
+	double z = o->cam.zoom;
+	tl->hidden = false;
+	tl->home = o;
+	tl->star = o->current_star ? o->current_star : tl->star;
+	tl->wx = (o->cam.x + u.x - f.x) / z;
+	tl->wy = (o->cam.y + u.y - f.y) / z;
+	tl_set_size(tl, u.width / z, u.height * 0.45 / z);
+	layout_toplevel(tl);
+}
+
 void focus_toplevel(struct tinywl_toplevel *toplevel) {
 	/* Note: this function only deals with keyboard focus. */
-	if (toplevel == NULL || toplevel->server->locked) {
+	if (toplevel == NULL || toplevel->hidden || toplevel->server->locked) {
 		return;
 	}
 	struct tinywl_server *server = toplevel->server;
