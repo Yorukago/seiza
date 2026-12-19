@@ -1,5 +1,9 @@
 //! The pomodoro timer: focus, break, and a long break after the fourth round. Times are unix seconds.
 
+pub fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Phase {
     Focus,

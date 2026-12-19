@@ -1,6 +1,7 @@
 //! The widgets' state and drawing: a clock with the moon's phase, a calendar and
 //! the machine's pulse, as cards in a row. No Wayland here, so `--dump` can render it.
 
+use crate::pomo::{Phase, Pomo};
 use crate::feeds::{Updates, Weather};
 use std::collections::HashMap;
 
@@ -16,12 +17,14 @@ const TOP: f32 = 64.0; // where the first card sits until it is dragged: under t
 const MARGIN: f32 = 26.0; // from the left edge
 /// Where cards sit until they are dragged: two columns on the left and middle of the sky, so the top-right
 /// stays free for the toasts. Each column lists its cards top to bottom.
-const COLUMNS: [&[&str]; 2] = [&["clock", "calendar"], &["system", "media", "weather", "agenda", "updates", "voyager"]];
+const COLUMNS: [&[&str]; 2] = [&["clock", "calendar", "pomodoro"], &["system", "media", "weather", "agenda", "updates", "voyager"]];
 const HISTORY: usize = 60;
 const MEDIA_BTN_Y: f32 = 146.0;
+const POMO_BTN_Y: f32 = 122.0;
+const POMO_BTN_DX: f32 = 60.0; // the two buttons, either side of the middle
 const MEDIA_ARROW_Y: f32 = 85.0;
 const BUTTONS: [(f32, &str); 3] = [(-44.0, "previous"), (0.0, "play-pause"), (44.0, "next")];
-const CARDS: [&str; 8] = ["clock", "calendar", "system", "media", "weather", "agenda", "updates", "voyager"];
+const CARDS: [&str; 9] = ["clock", "calendar", "system", "media", "weather", "agenda", "updates", "voyager", "pomodoro"];
 
 /// What the system card shows; filled by the main loop once a second.
 #[derive(Default, Clone, PartialEq)]
@@ -88,6 +91,7 @@ struct Drag {
 pub struct Ui {
     pub cards: Vec<String>, // "clock", "calendar", "system", "media", in the order drawn
     pub pulse: Pulse,
+    pub pomo: Pomo,
     pub media: Option<Media>, // the one of `players` on the card
     pub players: Vec<Media>,
     pub pick: Option<String>, // the player an arrow chose; None follows the playing one
@@ -268,7 +272,7 @@ fn now_parts() -> (i32, u32, u32, usize, f64) {
 
 impl Ui {
     pub fn new(cards: Vec<String>) -> Ui {
-        Ui { cards, pulse: Pulse::default(), media: None, players: vec![], pick: None, weather: None, agenda: None, updates: None, art: Default::default(), pin: HashMap::new(), view: None, drag: None, cache_key: String::new(), cache: HashMap::new(), cpu_history: vec![], t64: Text::new(shared_font(), 64.0), t18: Text::new(shared_font(), 18.0), t14: Text::new(shared_font(), 14.0) }
+        Ui { cards, pulse: Pulse::default(), pomo: Pomo::default(), media: None, players: vec![], pick: None, weather: None, agenda: None, updates: None, art: Default::default(), pin: HashMap::new(), view: None, drag: None, cache_key: String::new(), cache: HashMap::new(), cpu_history: vec![], t64: Text::new(shared_font(), 64.0), t18: Text::new(shared_font(), 18.0), t14: Text::new(shared_font(), 14.0) }
     }
 
     pub fn set_pulse(&mut self, p: Pulse) {
@@ -307,7 +311,9 @@ impl Ui {
 
     pub fn key(&self) -> String {
         let m = self.media.as_ref().map(|m| format!("{}{}{}{}{}{}{}", m.playing, m.title, m.artist, m.pos, m.art, m.player, self.players.len()));
-        format!("{}|{}|{}|{m:?}|{:?}|{:?}|{:?}", local_time(c"%Y%m%d%H%M"), self.cpu_history.len(), self.cpu_history.last().copied().unwrap_or(0), self.weather, self.agenda, self.updates)
+        let t = &self.pomo;
+        let timer = (t.phase, t.round, t.ends.is_some(), t.remaining(crate::pomo::now()));
+        format!("{}|{}|{}|{m:?}|{:?}|{:?}|{:?}|{timer:?}", local_time(c"%Y%m%d%H%M"), self.cpu_history.len(), self.cpu_history.last().copied().unwrap_or(0), self.weather, self.agenda, self.updates)
     }
 
     fn card_size(name: &str) -> (f32, f32) {
@@ -319,6 +325,7 @@ impl Ui {
             "agenda" => (340.0, 200.0),
             "updates" => (340.0, 150.0),
             "voyager" => (340.0, 150.0),
+            "pomodoro" => (340.0, 150.0),
             _ => (340.0, 236.0),
         }
     }
@@ -447,6 +454,49 @@ impl Ui {
         true
     }
 
+    /// A press and release on one of the pomodoro card's buttons without moving: start or pause, or skip.
+    pub fn tap_pomo(&mut self, now: u64) -> bool {
+        let Some(d) = self.drag.as_ref() else { return false };
+        let moved = (d.at.0 - d.from.0).abs() + (d.at.1 - d.from.1).abs();
+        let (gx, gy) = (d.grab.0 / self.scale(), d.grab.1 / self.scale());
+        let mid = Self::card_size("pomodoro").0 / 2.0;
+        if d.name != "pomodoro" || moved >= 4.0 || (gy - POMO_BTN_Y).abs() >= 16.0 {
+            return false;
+        }
+        if (gx - (mid - POMO_BTN_DX)).abs() < 50.0 {
+            self.pomo.toggle(now);
+        } else if (gx - (mid + POMO_BTN_DX)).abs() < 50.0 {
+            self.pomo.skip();
+        } else {
+            return false;
+        }
+        self.drag = None;
+        true
+    }
+
+    fn pomo_card(&mut self, cv: &mut Canvas, x: f32, cw: f32) {
+        let p = palette();
+        self.t14.draw(cv, x + 24.0, 38.0, "pomodoro", rgba(p.text, 0.5));
+        let phase = match self.pomo.phase {
+            Phase::Focus => format!("focus {}/4", self.pomo.round),
+            Phase::Break => "break".into(),
+            Phase::Long => "long break".into(),
+        };
+        let pw = self.t14.width(&phase);
+        self.t14.draw(cv, x + cw - 24.0 - pw, 38.0, &phase, rgba(p.text, 0.4));
+        let running = self.pomo.ends.is_some();
+        let left = self.pomo.remaining(crate::pomo::now());
+        let time = format!("{:02}:{:02}", left / 60, left % 60);
+        let tw = self.t64.width(&time);
+        self.t64.draw(cv, x + (cw - tw) / 2.0, 96.0, &time, rgba(p.text, if running { 1.0 } else { 0.7 }));
+        for (dx, word) in [(-POMO_BTN_DX, if running { "pause" } else { "start" }), (POMO_BTN_DX, "skip")] {
+            let mid = x + cw / 2.0 + dx;
+            cv.round_rect(mid - 50.0, POMO_BTN_Y - 16.0, 100.0, 32.0, 16.0, rgba(p.text, 0.08));
+            let ww = self.t14.width(word);
+            self.t14.draw(cv, mid - ww / 2.0, POMO_BTN_Y + 5.0, word, rgba(p.text, 0.8));
+        }
+    }
+
     /// A press and release on the updates card without moving: time to upgrade. The card is let go of, so it is not pinned.
     pub fn tap_updates(&mut self) -> bool {
         let Some(d) = self.drag.as_ref() else { return false };
@@ -513,6 +563,7 @@ impl Ui {
             "agenda" => self.agenda_card(&mut cv, x, cw),
             "updates" => self.updates_card(&mut cv, x, cw),
             "voyager" => self.voyager_card(&mut cv, x, cw),
+            "pomodoro" => self.pomo_card(&mut cv, x, cw),
             _ => self.system(&mut cv, x, cw),
         }
         cv
@@ -878,6 +929,22 @@ mod tests {
         assert!(ui.press(x + cw / 2.0, y + MEDIA_BTN_Y, w, h));
         ui.motion(x + cw / 2.0 + 30.0, y + MEDIA_BTN_Y);
         assert_eq!(ui.tap(), None, "moved: a drag");
+    }
+
+    #[test]
+    fn pomodoro_buttons_work_and_dragging_one_does_not() {
+        let (w, h) = (1920.0, 1080.0);
+        let mut ui = Ui::new(vec!["pomodoro".into()]);
+        let (x, y, cw, _) = ui.rect("pomodoro", w, h).unwrap();
+        assert!(ui.press(x + cw / 2.0 - 60.0, y + POMO_BTN_Y, w, h));
+        assert!(ui.tap_pomo(10));
+        assert!(ui.pomo.ends.is_some(), "started");
+        assert!(ui.press(x + cw / 2.0 + 60.0, y + POMO_BTN_Y, w, h));
+        assert!(ui.tap_pomo(20));
+        assert_eq!(ui.pomo.phase, crate::pomo::Phase::Break);
+        assert!(ui.press(x + cw / 2.0 - 60.0, y + POMO_BTN_Y, w, h));
+        ui.motion(x + cw / 2.0 - 30.0, y + POMO_BTN_Y);
+        assert!(!ui.tap_pomo(30), "moved: a drag");
     }
 
     #[test]
