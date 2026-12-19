@@ -6,6 +6,7 @@
 //! Right-click a card to send it to the next star. Pins are kept in `~/.config/seiza/widgetpos`; delete that file to put the cards back.
 //! `seiza-widgets --dump out.ppm` draws one frame to a file.
 mod feeds;
+mod pomo;
 mod ui;
 
 use std::{sync::mpsc::{channel, Receiver}, time::Duration};
