@@ -211,6 +211,7 @@ pub fn pages() -> Vec<Page> {
                 row("launcher/style", "launcher look", "a list, or apps as stars", Ctl::Choice(&["list", "stars"]), "list"),
                 row("launcher/search", "web search", "what a query that is no app asks", Ctl::Choice(&["duckduckgo", "google", "startpage", "brave"]), "duckduckgo"),
                 row("launcher/terminal", "terminal", "runs apps that want one; kitty if empty", Ctl::Path, ""),
+                row("scratch/cmd", "dropdown terminal", "its app id must be seiza-scratch; kitty if empty", Ctl::Path, ""),
             ]),
             card("wonder", vec![
                 tog("wonder/lyrics", "lyrics", "look up synced lyrics for the song that plays", "1"),

@@ -178,6 +178,7 @@ struct tinywl_server {
 	struct wl_listener new_xwayland_surface, xwayland_ready;
 	struct wl_list unmanaged; /* struct xunmanaged */
 	struct wlr_scene_tree *xtop; /* in the canvas, raised above the windows: where those menus draw */
+	char scratch_cmd[512]; /* starts the dropdown terminal; empty = kitty */
 	int idle_dim, idle_lock, idle_off; /* seconds without input until the screen dims / seiza-lock / screens off; 0 = never. From seiza.kdl */
 	char kb_layout[64]; /* keyboard { layout } from seiza.kdl; "" = whatever xkb picks (XKB_DEFAULT_LAYOUT, else us) */
 	int panel_corner, panel_dwell; /* hot corner that opens seiza-panel: 0 off, 1 top-right, 2 top-left, 3 bottom-right, 4 bottom-left; dwell in ms. From seiza.kdl */
@@ -279,6 +280,7 @@ struct tinywl_toplevel {
 	struct wlr_scene_rect *border;
 	struct wlr_scene_shadow *glow;
 	int mode; /* 0 normal, 1 maximized */
+	bool hidden; /* SEIZA: the scratch terminal, put away: still running, not drawn */
 	float faded;    /* 0 when fully shown; while it fades in, how much is still missing (the frame follows it) */
 	double open_t0; /* when it was mapped, while it is still fading in; 0 otherwise */
 	double saved_wx, saved_wy; /* where it was, and how big, before it left mode 0 */
@@ -345,6 +347,10 @@ struct star *star_create_at(struct tinywl_server *server, const char *name,
 		double cx, double cy);
 int grid_slot(struct tinywl_server *server, double *cx, double *cy);
 void relayout_all(struct tinywl_server *server);
+/* The dropdown terminal: the window with app id seiza-scratch. It is kept out of every list of windows. */
+bool tl_scratch(const struct tinywl_toplevel *tl);
+void scratch_place(struct tinywl_toplevel *tl);
+void op_spawn(void *ud, const char *cmdline);
 void toplevel_rehome(struct tinywl_toplevel *tl, struct tinywl_output *to); /* a window changes monitor and keeps its place on screen */
 void toplevel_follow_output(struct tinywl_toplevel *tl); /* ... if its centre has moved onto another monitor */
 struct wlr_box tl_geometry(const struct tinywl_toplevel *tl);

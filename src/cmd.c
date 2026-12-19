@@ -205,6 +205,7 @@ int cmd_run(const struct cmd_ops *ops, void *ud, const char *line, char *out, si
 	if (IS("maximize")) { NEED(0); ops->toggle_maximize(ud); return reply(out, outn, 0, ""); }
 	if (IS("night")) { NEED(1); return reply(out, outn, ops->night(ud, w[2]), "night takes on, off or auto"); }
 	if (IS("window-rects")) { NEED(0); ops->window_rects(ud); return reply(out, outn, 0, ""); }
+	if (IS("scratch")) { NEED(0); ops->scratch(ud); return reply(out, outn, 0, ""); }
 	if (IS("magnify")) { NEED(0); ops->magnify(ud); return reply(out, outn, 0, ""); }
 	if (IS("keymap-next")) { NEED(0); return reply(out, outn, ops->keymap_next(ud), "no keyboard"); }
 	if (IS("keymap")) { NEED(1); return reply(out, outn, ops->keymap(ud, w[2]), "unknown keyboard layout"); }

@@ -364,7 +364,8 @@ void toplevel_follow_output(struct tinywl_toplevel *tl) {
 void layout_toplevel(struct tinywl_toplevel *tl) {
 	float alpha = open_alpha(tl);
 	tl->faded = 1.0f - alpha;
-	if (!tl->home) { /* no output at all: nothing to draw it on */
+	if (!tl->home || tl->hidden) { /* no output at all, or put away: nothing to draw */
+		tl->shot = (struct wlr_box){0};
 		wlr_scene_node_set_enabled(&tl->scene_tree->node, false);
 		return;
 	}
@@ -501,9 +502,40 @@ bool main_mod_held(struct tinywl_server *server) {
 	return kb && (wlr_keyboard_get_modifiers(kb) & WLR_MODIFIER_LOGO);
 }
 
+bool tl_scratch(const struct tinywl_toplevel *tl) {
+	const char *app = tl->xsurface ? tl->xsurface->class : tl->xdg_toplevel ? tl->xdg_toplevel->app_id : NULL;
+	return app && !strcmp(app, "seiza-scratch");
+}
+
+/* Full width of the usable area of the output in use and 45% of its height, at the top of what is on screen there. */
+void scratch_place(struct tinywl_toplevel *tl) {
+	struct tinywl_output *o = active_output(tl->server);
+	if (!o) {
+		return;
+	}
+	if (tl->mode) {
+		toplevel_set_mode(tl, 0);
+	}
+	struct wlr_box u = o->usable, f = o->full;
+	struct camera cam = o->cam;
+	if (o->anim.on) { /* mid-glide: where the camera will be, not where it is */
+		double sx, sy;
+		output_half(o, &sx, &sy);
+		cam = (struct camera){o->anim.cx1 * o->anim.z1 - sx, o->anim.cy1 * o->anim.z1 - sy, o->anim.z1};
+	}
+	double z = cam.zoom;
+	tl->hidden = false;
+	tl->home = o;
+	tl->star = o->current_star ? o->current_star : tl->star;
+	tl->wx = (cam.x + u.x - f.x) / z;
+	tl->wy = (cam.y + u.y - f.y) / z;
+	tl_set_size(tl, u.width / z, u.height * 0.45 / z);
+	layout_toplevel(tl);
+}
+
 void focus_toplevel(struct tinywl_toplevel *toplevel) {
 	/* Note: this function only deals with keyboard focus. */
-	if (toplevel == NULL || toplevel->server->locked) {
+	if (toplevel == NULL || toplevel->hidden || toplevel->server->locked) {
 		return;
 	}
 	struct tinywl_server *server = toplevel->server;
@@ -941,6 +973,7 @@ int main(int argc, char *argv[]) {
 	wl_list_remove(&server.new_layer_surface.link);
 	wl_list_remove(&server.new_lock.link);
 	wl_list_remove(&new_deco.link); /* wlroots asserts that no listener is left on the manager when the display goes */
+	wl_list_remove(&new_inhibitor.link);
 	wl_list_remove(&server.new_constraint.link);
 	if (server.constraint) {
 		wl_list_remove(&server.constraint_destroy.link);
@@ -966,6 +999,9 @@ int main(int argc, char *argv[]) {
 	wl_list_remove(&server.start_drag.link);
 
 	wl_list_remove(&server.new_output.link);
+	wl_list_remove(&server.output_power_set_mode.link);
+	wl_list_remove(&server.outmgr_apply.link);
+	wl_list_remove(&server.outmgr_test.link);
 
 	/* The corner masks hang off the scene; output_destroy (run by the backend below) must not free them twice. */
 	struct tinywl_output *out;

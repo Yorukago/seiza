@@ -120,12 +120,17 @@ int op_delete_star(void *ud, int n) {
 		return -1;
 	}
 	wl_list_for_each(tl, &server->all_toplevels, all_link) { /* unmapped windows count too */
-		if (tl->star == s) {
+		if (tl->star == s && !tl_scratch(tl)) {
 			return -1;
 		}
 	}
 	struct star *next = wl_container_of(s->link.next == &server->stars ?
 		server->stars.next : s->link.next, next, link);
+	wl_list_for_each(tl, &server->all_toplevels, all_link) {
+		if (tl->star == s) {
+			tl->star = next;
+		}
+	}
 	if (server->drag_star == s) {
 		server->drag_star = NULL;
 	}
@@ -418,6 +423,46 @@ static void op_magnify(void *ud) {
 	o->mag_zoom = o->cam.zoom;
 }
 
+/* Show the dropdown terminal where you are, or put it away if it is already in front of you.
+ * The program is `scratch { cmd }` in seiza.kdl. */
+static void op_scratch(void *ud) {
+	struct tinywl_server *server = ud;
+	struct tinywl_output *o = active_output(server);
+	if (!o || o->overview || server->locked) {
+		return;
+	}
+	struct tinywl_toplevel *tl, *scratch = NULL;
+	wl_list_for_each(tl, &server->toplevels, link) {
+		if (tl_scratch(tl)) {
+			scratch = tl;
+		}
+	}
+	if (!scratch) {
+		op_spawn(server, server->scratch_cmd[0] ? server->scratch_cmd : "kitty --class seiza-scratch");
+		return;
+	}
+	if (scratch->hidden || scratch->home != o || !scratch->shot.width) { /* away, or out of sight: bring it here */
+		scratch_place(scratch);
+		focus_toplevel(scratch);
+		return;
+	}
+	bool focused = server->seat->keyboard_state.focused_surface == tl_surface(scratch);
+	scratch->hidden = true;
+	layout_toplevel(scratch);
+	wl_list_remove(&scratch->link); /* to the back: the window used before it is first again */
+	wl_list_insert(server->toplevels.prev, &scratch->link);
+	if (!focused) {
+		return;
+	}
+	wl_list_for_each(tl, &server->toplevels, link) {
+		if (!tl->hidden && tl->home == o) {
+			focus_toplevel(tl);
+			return;
+		}
+	}
+	wlr_seat_keyboard_notify_clear_focus(server->seat);
+}
+
 /* $XDG_RUNTIME_DIR/seiza-rects: the on-screen box of every shown window, "x,y WxH" in layout coordinates, most recently
  * used first. `seiza-shot window` hands it to slurp -r and the box that was clicked to grim. */
 static void op_window_rects(void *ud) {
@@ -448,7 +493,7 @@ static void op_cycle_window(void *ud) {
 	struct tinywl_toplevel *tl, *oldest = NULL; /* the list is most recently used first */
 	int n = 0;
 	wl_list_for_each(tl, &server->toplevels, link) {
-		if (on_active_output(server, tl)) {
+		if (on_active_output(server, tl) && !tl_scratch(tl)) {
 			n++;
 			oldest = tl;
 		}
@@ -589,7 +634,7 @@ static void op_focus_dir(void *ud, int dx, int dy) {
 	}
 	double best_d = 1e18;
 	wl_list_for_each(tl, &server->toplevels, link) {
-		if (tl == cur) {
+		if (tl == cur || tl_scratch(tl)) {
 			continue;
 		}
 		double ox = tl->wx - cur->wx, oy = tl->wy - cur->wy;
@@ -646,7 +691,7 @@ static void op_switcher(void *ud) {
 	}
 	struct tinywl_toplevel *tl;
 	wl_list_for_each(tl, &server->toplevels, link) {
-		if (!on_active_output(server, tl)) {
+		if (!on_active_output(server, tl) || tl_scratch(tl)) {
 			continue;
 		}
 		const char *app = tl->xsurface ? tl->xsurface->class : tl->xdg_toplevel ? tl->xdg_toplevel->app_id : NULL;
@@ -668,7 +713,7 @@ static int op_focus_window(void *ud, int n) {
 	struct tinywl_server *server = ud;
 	struct tinywl_toplevel *tl;
 	wl_list_for_each(tl, &server->toplevels, link) {
-		if (on_active_output(server, tl) && --n == 0) {
+		if (on_active_output(server, tl) && !tl_scratch(tl) && --n == 0) {
 			if (tl->star && tl->home && tl->star != tl->home->current_star) {
 				fly_to_star(tl->home, tl->star);
 			}
@@ -751,5 +796,5 @@ const struct cmd_ops seiza_ops = {
 	op_reload_config, op_quit, op_pan, op_zoom_reset, op_cycle_window, op_spawn,
 	op_move_window, op_resize_window, op_close_window, op_goto_star, op_help, op_focus_dir,
 	op_toggle_maximize, op_set_figure, op_rename_star, op_add_star_at, op_move_star, op_debug_windows, op_debug_pointer, op_toggle_link,
-	op_switcher, op_focus_window, op_toggle_tile, op_night, op_keymap, op_keymap_next, op_focus_output, op_magnify, op_window_rects,
+	op_switcher, op_focus_window, op_toggle_tile, op_night, op_keymap, op_keymap_next, op_focus_output, op_magnify, op_scratch, op_window_rects,
 };

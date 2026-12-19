@@ -43,6 +43,7 @@ struct cmd_ops {
 	int  (*keymap_next)(void *ud);                   /* every keyboard to the next layout of a list like "pt,us" (wraps round) */
 	int  (*focus_output)(void *ud, const char *name); /* put the pointer in the middle of that output, so pan, zoom and star keys act there; -1 if there is none */
 	void (*magnify)(void *ud);                       /* zoom in 2x at the pointer; called again, back to the camera it left */
+	void (*scratch)(void *ud);                       /* show or hide the scratch terminal, starting it if there is none */
 	void (*window_rects)(void *ud);                  /* write the on-screen box of every window to $XDG_RUNTIME_DIR/seiza-rects, "x,y WxH" a line (for slurp -r) */
 };
 

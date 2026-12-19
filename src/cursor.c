@@ -53,7 +53,7 @@ struct tinywl_toplevel *desktop_toplevel_at(
 	}
 	struct tinywl_toplevel *tl;
 	wl_list_for_each(tl, &server->toplevels, link) {
-		if (tl->home != home) {
+		if (tl->home != home || tl->hidden) {
 			continue; /* a window is only there on the output it is drawn on */
 		}
 		struct wlr_surface *s = tl_surface_at(tl, wxc - tl->wx, wyc - tl->wy, sx, sy);

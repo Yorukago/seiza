@@ -141,7 +141,7 @@ void publish_state(struct tinywl_server *server) {
 		int windows = 0;
 		struct tinywl_toplevel *tl;
 		wl_list_for_each(tl, &server->toplevels, link) {
-			windows += tl->star == st;
+			windows += tl->star == st && !tl_scratch(tl);
 		}
 		at += snprintf(buf + at, sizeof(buf) - at, "%s{\"name\":", st->link.prev == &server->stars ? "" : ",");
 		at = json_str(buf, sizeof(buf), at, st->name);

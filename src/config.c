@@ -258,6 +258,10 @@ void frame_colors_load(struct tinywl_server *server) {
 			sscanf(off, "off=%d", &server->idle_off);
 		}
 	}
+	server->scratch_cmd[0] = '\0';
+	if ((kdl = cfg_kdl(server, "scratch")) && !strncmp(kdl, "cmd=", 4)) {
+		snprintf(server->scratch_cmd, sizeof(server->scratch_cmd), "%.*s", (int)strcspn(kdl + 4, "\n"), kdl + 4);
+	}
 	g_night_temp = 0;
 	g_night_from = 20 * 60;
 	g_night_to = 7 * 60;

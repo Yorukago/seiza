@@ -4,6 +4,9 @@
 /* Remember how this window's program was launched, on its star, so the star can
  * offer to relaunch it later. Closing the window does not forget it. */
 void remember_app(struct tinywl_toplevel *tl) {
+	if (tl_scratch(tl)) {
+		return;
+	}
 	struct star *s = tl->star;
 	pid_t pid = tl_pid(tl);
 	char cmd[256];
@@ -41,11 +44,18 @@ void xdg_toplevel_map(struct wl_listener *listener, void *data) {
 		toplevel_set_mode(toplevel, 2);
 		wlr_xdg_toplevel_set_fullscreen(toplevel->xdg_toplevel, true);
 	}
-	rules_apply(toplevel);
+	toplevel->hidden = false;
+	if (tl_scratch(toplevel)) {
+		scratch_place(toplevel);
+	} else {
+		rules_apply(toplevel);
+	}
 	tile_star(toplevel->server, toplevel->star);
 	remember_app(toplevel);
 
-	ftl_map(toplevel);
+	if (!tl_scratch(toplevel)) {
+		ftl_map(toplevel);
+	}
 	focus_toplevel(toplevel);
 	ftl_sync_all(toplevel->server); /* focus may not have moved, but the others lose the active mark */
 	publish_state(toplevel->server);
@@ -67,6 +77,10 @@ void xdg_toplevel_unmap(struct wl_listener *listener, void *data) {
 		toplevel->x_scene = NULL;
 	}
 	wl_list_remove(&toplevel->link);
+	if (tl_scratch(toplevel) && !toplevel->hidden && !wl_list_empty(&toplevel->server->toplevels)) { /* its shell exited */
+		struct tinywl_toplevel *next = wl_container_of(toplevel->server->toplevels.next, next, link);
+		focus_toplevel(next);
+	}
 	layout_toplevel(toplevel); /* ...and not any more: take the frame away with it */
 	tile_star(toplevel->server, toplevel->star);
 	publish_state(toplevel->server);
