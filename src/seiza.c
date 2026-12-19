@@ -770,6 +770,8 @@ int main(int argc, char *argv[]) {
 	server.lock_tree = wlr_scene_tree_create(&server.scene->tree);
 	server.corner_tree = wlr_scene_tree_create(&server.scene->tree);
 	server.idle_inhibit = wlr_idle_inhibit_v1_create(server.wl_display);
+	wlr_presentation_create(server.wl_display, server.backend, 2); /* the scene reports when frames were shown */
+	server.tearing = wlr_tearing_control_manager_v1_create(server.wl_display, 1);
 	server.idle_notifier = wlr_idle_notifier_v1_create(server.wl_display);
 	output_power_init(&server);
 	wlr_single_pixel_buffer_manager_v1_create(server.wl_display);
