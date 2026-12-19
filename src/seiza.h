@@ -279,6 +279,7 @@ struct tinywl_toplevel {
 	struct wlr_scene_rect *border;
 	struct wlr_scene_shadow *glow;
 	int mode; /* 0 normal, 1 maximized */
+	bool hidden; /* SEIZA: the scratch terminal, put away: still running, not drawn */
 	float faded;    /* 0 when fully shown; while it fades in, how much is still missing (the frame follows it) */
 	double open_t0; /* when it was mapped, while it is still fading in; 0 otherwise */
 	double saved_wx, saved_wy; /* where it was, and how big, before it left mode 0 */

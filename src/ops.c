@@ -400,6 +400,8 @@ static void op_zoom_reset(void *ud) {
 
 /* Screen magnifier: zoom in 2x around the pointer; again, and the camera goes back to exactly where it was.
  * shortcut: a toggle, not hold-to-zoom (binds only see key presses); needs key-release binds to hold. */
+void op_spawn(void *ud, const char *cmdline);
+
 static void op_magnify(void *ud) {
 	struct tinywl_server *server = ud;
 	struct tinywl_output *o = active_output(server);
@@ -416,6 +418,37 @@ static void op_magnify(void *ud) {
 	o->mag_prev = o->cam;
 	zoom_at(o, 2.0);
 	o->mag_zoom = o->cam.zoom;
+}
+
+/* shortcut: a spike, only hide and show; the placement, the key and the lists that must skip it come next. */
+static void op_scratch(void *ud) {
+	struct tinywl_server *server = ud;
+	struct tinywl_toplevel *tl, *scratch = NULL;
+	wl_list_for_each(tl, &server->toplevels, link) {
+		const char *app = tl->xsurface ? tl->xsurface->class : tl->xdg_toplevel->app_id;
+		if (app && !strcmp(app, "seiza-scratch")) {
+			scratch = tl;
+		}
+	}
+	if (!scratch) {
+		op_spawn(server, "kitty --class seiza-scratch");
+		return;
+	}
+	scratch->hidden = !scratch->hidden;
+	layout_toplevel(scratch);
+	if (!scratch->hidden) {
+		focus_toplevel(scratch);
+		return;
+	}
+	wl_list_remove(&scratch->link); /* to the back: the window used before it is first again */
+	wl_list_insert(server->toplevels.prev, &scratch->link);
+	wl_list_for_each(tl, &server->toplevels, link) {
+		if (!tl->hidden) {
+			focus_toplevel(tl);
+			return;
+		}
+	}
+	wlr_seat_keyboard_notify_clear_focus(server->seat);
 }
 
 /* $XDG_RUNTIME_DIR/seiza-rects: the on-screen box of every shown window, "x,y WxH" in layout coordinates, most recently
@@ -751,5 +784,5 @@ const struct cmd_ops seiza_ops = {
 	op_reload_config, op_quit, op_pan, op_zoom_reset, op_cycle_window, op_spawn,
 	op_move_window, op_resize_window, op_close_window, op_goto_star, op_help, op_focus_dir,
 	op_toggle_maximize, op_set_figure, op_rename_star, op_add_star_at, op_move_star, op_debug_windows, op_debug_pointer, op_toggle_link,
-	op_switcher, op_focus_window, op_toggle_tile, op_night, op_keymap, op_keymap_next, op_focus_output, op_magnify, op_window_rects,
+	op_switcher, op_focus_window, op_toggle_tile, op_night, op_keymap, op_keymap_next, op_focus_output, op_magnify, op_scratch, op_window_rects,
 };

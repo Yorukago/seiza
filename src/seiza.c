@@ -364,7 +364,8 @@ void toplevel_follow_output(struct tinywl_toplevel *tl) {
 void layout_toplevel(struct tinywl_toplevel *tl) {
 	float alpha = open_alpha(tl);
 	tl->faded = 1.0f - alpha;
-	if (!tl->home) { /* no output at all: nothing to draw it on */
+	if (!tl->home || tl->hidden) { /* no output at all, or put away: nothing to draw */
+		tl->shot = (struct wlr_box){0};
 		wlr_scene_node_set_enabled(&tl->scene_tree->node, false);
 		return;
 	}
