@@ -1,11 +1,12 @@
 //! seiza-widgets: a clock with the moon's phase, a calendar, the machine's pulse and what is playing,
 //! as cards on the sky, under your windows. Which ones, and in what order, is
-//! `~/.config/seiza/widgets`: one of clock / calendar / system / media / weather / agenda / updates / voyager per line (weather, agenda, updates and voyager are only shown when listed)
+//! `~/.config/seiza/widgets`: one of clock / calendar / system / media / weather / agenda / updates / voyager / pomodoro per line (weather, agenda, updates, voyager and pomodoro are only shown when listed)
 //! (an empty file shows nothing; no file shows all four). Drag a card to move it: it is then pinned
 //! to the star you dropped it on and only shows there; cards never dragged sit in a row on the first star.
 //! Right-click a card to send it to the next star. Pins are kept in `~/.config/seiza/widgetpos`; delete that file to put the cards back.
 //! `seiza-widgets --dump out.ppm` draws one frame to a file.
 mod feeds;
+mod pomo;
 mod ui;
 
 use std::{sync::mpsc::{channel, Receiver}, time::Duration};
@@ -43,6 +44,21 @@ fn config_cards() -> Vec<String> {
         Ok(text) => text.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty() && !l.starts_with('#')).collect(),
         Err(_) => ["clock", "calendar", "system", "media"].map(String::from).to_vec(),
     }
+}
+
+/// Where the timer is kept, so it outlives a widgets restart.
+fn pomo_file() -> std::path::PathBuf {
+    std::path::Path::new(&std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into())).join("seiza-pomodoro")
+}
+
+fn save_pomo(p: &pomo::Pomo) {
+    let _ = std::fs::write(pomo_file(), p.save());
+}
+
+/// A toast for the phase that just ended; `next` is the one now waiting.
+fn ring(next: pomo::Phase) {
+    let (title, body) = if next == pomo::Phase::Focus { ("Break over", "press start to focus") } else { ("Focus done", "press start for your break") };
+    std::thread::spawn(move || std::process::Command::new("notify-send").args([title, body]).status()); // the thread reaps it
 }
 
 /// What the network and the calendar file have said last; the card threads write it, the tick reads it.
@@ -230,6 +246,10 @@ impl Widgets {
                 (self.ui.weather, self.ui.agenda, self.ui.updates) = (f.weather.clone(), f.agenda.clone(), f.updates.clone());
             }
         }
+        if self.ui.pomo.tick(pomo::now()) {
+            save_pomo(&self.ui.pomo);
+            ring(self.ui.pomo.phase);
+        }
         if self.ui.key() != self.shown {
             self.request_draw(qh);
         }
@@ -333,7 +353,9 @@ impl PointerHandler for Widgets {
                     }
                 }
                 PointerEventKind::Release { button: BTN_LEFT, .. } => {
-                    if let Some((cmd, player)) = self.ui.tap() {
+                    if self.ui.tap_pomo(pomo::now()) {
+                        save_pomo(&self.ui.pomo);
+                    } else if let Some((cmd, player)) = self.ui.tap() {
                         std::thread::spawn(move || std::process::Command::new("playerctl").args(["-p", &player, cmd]).status()); // the thread reaps it
                     } else if !self.ui.tap_arrow() && self.ui.tap_updates() { // an arrow tap is done once taken
                         upgrade();
@@ -389,6 +411,9 @@ fn main() {
     let app_cards = config_cards();
     let mut ui = Ui::new(app_cards.clone());
     load_pins(&mut ui);
+    if ui.cards.iter().any(|c| c == "pomodoro") {
+        ui.pomo = pomo::Pomo::load(&std::fs::read_to_string(pomo_file()).unwrap_or_default());
+    }
     if ui.width() <= 1 {
         return; // no widgets asked for: nothing to show
     }
