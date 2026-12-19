@@ -77,7 +77,7 @@ pub const RECIPES: Cards = &[
         ("size a window", "rule app=\"pavucontrol\" w=700 h=500  Give both w and h. title=\"part of the title\" matches by title instead."),
     ]),
     ("session", &[
-        ("lock when you leave", "idle { dim 120; lock 300; off 600 }  Seconds without input. 0 is never. Anything watching video keeps it awake."),
+        ("lock when you leave", "idle { dim 120; lock 300; off 600 }  Seconds without input. 0 is never. Anything watching video, or a fullscreen window, keeps it awake."),
         ("choose what starts", "autostart { spawn \"seiza-bar\"; spawn \"seiza-starfield\" }  Leave it out to get the usual ones. An empty block starts nothing."),
         ("check your file", "seiza-conf check  names mistakes by line. Saving the file reloads it by itself."),
     ]),

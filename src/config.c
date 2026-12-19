@@ -159,9 +159,20 @@ static bool kept_awake(void) {
 	return dir && snprintf(path, sizeof(path), "%s/seiza-awake", dir) < (int)sizeof(path) && access(path, F_OK) == 0;
 }
 
+/* A fullscreen window on screen (a video, a game). Not while locked: the screens under the lock may sleep. */
+static bool watching_fullscreen(struct tinywl_server *server) {
+	struct tinywl_output *o;
+	wl_list_for_each(o, &server->outputs, link) {
+		if (!server->locked && !o->overview && output_fullscreen(o)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 int idle_tick(void *data) {
 	struct tinywl_server *server = data;
-	bool awake = kept_awake() || !wl_list_empty(&server->idle_inhibit->inhibitors);
+	bool awake = kept_awake() || !wl_list_empty(&server->idle_inhibit->inhibitors) || watching_fullscreen(server);
 	if (awake) {
 		g_last_input_ms = now_ms(); /* shortcut: any inhibitor counts, even from a hidden window; upgrade if that bites */
 	}

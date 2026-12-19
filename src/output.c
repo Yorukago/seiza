@@ -123,6 +123,18 @@ void cursor_world(struct tinywl_output *o, struct tinywl_server *server, double 
 	cam_to_world(&o->cam, b.x, b.y, server->cursor->x, server->cursor->y, wx, wy);
 }
 
+/* The fullscreen window on the star in view, or NULL. */
+struct tinywl_toplevel *output_fullscreen(const struct tinywl_output *o) {
+	struct tinywl_toplevel *tl;
+	wl_list_for_each(tl, &o->server->toplevels, link) {
+		struct wlr_surface *surf = tl_surface(tl);
+		if (!tl->hidden && tl->home == o && tl->mode == 2 && tl->star == o->current_star && surf && surf->mapped) {
+			return tl;
+		}
+	}
+	return NULL;
+}
+
 void output_frame(struct wl_listener *listener, void *data) {
 	/* This function is called every time an output is ready to display a frame,
 	 * generally at the output's refresh rate (e.g. 60Hz). */
@@ -137,12 +149,7 @@ void output_frame(struct wl_listener *listener, void *data) {
 	opening |= ghost_step(output->server);
 
 	/* A fullscreen window on the star in view covers the bar (layer Top); the constellation view hides it anyway. */
-	bool covered = false;
-	struct tinywl_toplevel *fs;
-	wl_list_for_each(fs, &output->server->toplevels, link) {
-		struct wlr_surface *fs_surf = tl_surface(fs);
-		covered |= !fs->hidden && fs->home == output && fs->mode == 2 && fs->star == output->current_star && fs_surf && fs_surf->mapped;
-	}
+	bool covered = output_fullscreen(output) != NULL;
 	set_chrome(output, !output->overview && !covered, !output->overview);
 
 	/* Render the scene if needed and commit the output */

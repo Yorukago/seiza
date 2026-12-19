@@ -467,6 +467,7 @@ void outmgr_publish(struct tinywl_server *server);
 int night_tick(void *data);
 void idle_activity(struct tinywl_server *server);
 int idle_tick(void *data);
+struct tinywl_toplevel *output_fullscreen(const struct tinywl_output *o);
 void frame_colors_load(struct tinywl_server *server);
 void keys_dump(const struct keymap_cfg *k);
 void keys_load(struct tinywl_server *server);
