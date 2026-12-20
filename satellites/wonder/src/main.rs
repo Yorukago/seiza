@@ -12,6 +12,7 @@ mod player;
 mod search;
 mod ui;
 
+use seiza_common::nowline;
 use seiza_common::draw::Canvas;
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, FrameCallbackData},
@@ -330,6 +331,7 @@ fn main() {
         // the player alone on the bus; `playerctl -p wonder open <url>` loads a track
         Some("serve") => {
             let player = engine(&args);
+            publish_lyrics(player.clone());
             let query = args[1..].iter().filter(|a| *a != "--silent").cloned().collect::<Vec<_>>().join(" ");
             if !query.is_empty() {
                 for t in search::search(&query, 3).unwrap_or_default() {
@@ -345,6 +347,33 @@ fn main() {
     }
 }
 
+/// Keeps the sung line published for the lock screen, window open or not.
+fn publish_lyrics(player: player::Shared) {
+    std::thread::spawn(move || {
+        let (mut id, mut words, mut shown) = (None, None, None);
+        nowline::publish(None);
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            let (track, st) = {
+                let p = player.lock().unwrap();
+                (p.queue.at.and_then(|i| p.queue.items.get(i).cloned()), p.last.clone())
+            };
+            let now = track.as_ref().map(|t| t.id.clone());
+            if now != id {
+                id = now;
+                // shortcut: the window fetches these again for itself; share one fetch if lrclib ever objects
+                words = track.filter(|_| seiza_common::config::flag("wonder", "lyrics", true)).and_then(|t| lyrics::fetch(&t));
+                continue; // the position read above may be old after a slow fetch
+            }
+            let lines = words.as_ref().filter(|_| !st.paused && !st.idle).and_then(|w| w.around(st.pos as f32));
+            if lines != shown {
+                nowline::publish(lines.as_ref());
+                shown = lines;
+            }
+        }
+    });
+}
+
 /// The window comes and goes; the player and its MPRIS name live on, so closing the window keeps the music going.
 /// Running `seiza-wonder` again (or MPRIS Raise) brings the window back.
 fn window(args: &[String]) {
@@ -352,6 +381,7 @@ fn window(args: &[String]) {
         return;
     }
     let player = engine(args);
+    publish_lyrics(player.clone());
     let (raise, raised) = std::sync::mpsc::channel();
     let _bus = mpris::serve(player.clone(), raise).map_err(|e| eprintln!("seiza-wonder: no MPRIS ({e})")).ok();
     let raised = Rc::new(raised);

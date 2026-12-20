@@ -10,6 +10,7 @@ pub mod draw;
 pub mod figure;
 pub mod kit;
 pub mod notes;
+pub mod nowline;
 pub mod palette;
 pub mod sys;
 pub mod voyager;
