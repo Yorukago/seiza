@@ -164,7 +164,10 @@ const FIXED: &[(&str, &[(&str, &str)])] = &[
         ("click volume or mic", "mute"),
         ("click now playing", "play or pause"),
         ("click the network", "open the side panel"),
-        ("click a tray icon", "right and middle click work too"),
+        ("right click Wi-Fi", "turn it on or off"),
+        ("right click Bluetooth", "turn it on or off"),
+        ("click a tray icon", "open the app"),
+        ("right click a tray icon", "its menu"),
     ]),
     ("On the cards and panel", &[
         ("drag a card", "pin it to the star you drop it on"),
