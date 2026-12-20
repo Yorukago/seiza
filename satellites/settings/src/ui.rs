@@ -187,6 +187,8 @@ pub fn pages() -> Vec<Page> {
         Page { name: "input", blurb: "the touchpad, the mouse, the keyboard and the keys.", cards: vec![
             card("pointer", vec![
                 tog("input/tap", "tap to click", "tap a touchpad to click", "1"),
+                tog("input/disable_while_typing", "ignore touchpad while typing", "so a resting palm does not move the cursor", "1"),
+                tog("input/left_handed", "left handed", "swap the left and right buttons", "0"),
                 tog("input/natural_scroll", "touchpad natural scrolling", "content follows the fingers", "0"),
                 tog("input/mouse_natural", "mouse natural scrolling", "reverse the mouse wheel too", "0"),
                 row("input/accel", "pointer speed", "-1 is slowest, 1 is fastest, 0 is the default", Ctl::Slider(-1.0, 1.0, 0.05), "0"),
