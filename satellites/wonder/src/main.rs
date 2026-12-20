@@ -106,6 +106,7 @@ impl Wonder {
             Keysym::Return | Keysym::KP_Enter => self.ui.enter(),
             Keysym::Delete if !self.ui.searching() => self.ui.delete_selected(),
             Keysym::s | Keysym::S if self.ctrl => self.ui.save_queue(),
+            Keysym::p | Keysym::P if self.ctrl => self.ui.surprise(),
             Keysym::Tab => self.ui.next_page(),
             Keysym::Up => self.ui.move_sel(-1),
             Keysym::Down => self.ui.move_sel(1),

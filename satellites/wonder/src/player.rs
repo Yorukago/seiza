@@ -88,6 +88,7 @@ pub struct Player {
     requested: std::collections::HashSet<String>, // ids already sent to the cache this run
     pub last: State, // as of the last `poll`: what the window and MPRIS read
     ended: bool,     // the last track finished and there is no next one
+    mixed: std::collections::HashSet<String>, // ids autoplay has already asked a mix for
     loaded_at: Instant,
 }
 
@@ -117,7 +118,7 @@ impl Player {
         for _ in 0..50 {
             if let Ok(s) = UnixStream::connect(&sock) {
                 let (queue, last, ended, loaded_at) = (Queue::default(), State { idle: true, ..Default::default() }, false, Instant::now());
-                return Ok(Player { ipc: Ipc::new(s)?, child, sock, queue, shuffle: false, repeat: false, volume, pick: None, logged: None, requested: Default::default(), last, ended, loaded_at });
+                return Ok(Player { ipc: Ipc::new(s)?, child, sock, queue, shuffle: false, repeat: false, volume, pick: None, logged: None, requested: Default::default(), mixed: Default::default(), last, ended, loaded_at });
             }
             std::thread::sleep(Duration::from_millis(100));
         }
@@ -133,10 +134,43 @@ impl Player {
         std::thread::spawn(move || {
             loop {
                 std::thread::sleep(Duration::from_millis(250));
-                q.lock().unwrap().poll();
+                let seed = {
+                    let mut p = q.lock().unwrap();
+                    p.poll();
+                    p.wants_more()
+                };
+                if let Some(seed) = seed {
+                    let q = q.clone();
+                    std::thread::spawn(move || {
+                        if let Ok(mix) = crate::search::mix(&seed) { // fetched without holding the player
+                            q.lock().unwrap().extend(mix);
+                        }
+                    });
+                }
             }
         });
         Ok(p)
+    }
+
+    /// Autoplay: the id to build a mix from, once, when the last track of the queue is playing.
+    fn wants_more(&mut self) -> Option<String> {
+        if self.last.idle || self.last.pos <= 5.0 || self.upcoming().is_some() {
+            return None;
+        }
+        let id = self.queue.current()?.id.clone();
+        (!self.mixed.contains(&id) && crate::cache::valid(&id) && seiza_common::config::flag("wonder", "autoplay", true)).then(|| {
+            self.mixed.insert(id.clone());
+            id
+        })
+    }
+
+    /// Queue a few songs of a mix, unless the music was stopped while it was on its way.
+    fn extend(&mut self, mix: Vec<Track>) {
+        if self.queue.at.is_none() {
+            return;
+        }
+        let seen = self.queue.items.iter().cloned().chain(crate::history::list().into_iter().take(50)).map(|t| t.id).collect();
+        crate::search::fresh(mix, &seen).into_iter().for_each(|t| self.add(t));
     }
 
     fn load_url(&mut self, url: &str) -> bool {
