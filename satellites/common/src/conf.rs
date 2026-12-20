@@ -153,6 +153,7 @@ pub const OPTS: &[Opt] = &[
     o("launcher", "search", Pick(&["duckduckgo", "google", "startpage", "brave"]), "duckduckgo", "what a query that is no app asks"),
     o("launcher", "terminal", Text, "", "runs apps that want one; kitty if empty"),
     o("wonder", "lyrics", Flag, "on", "look up synced lyrics for the track that plays (asks lrclib.net)"),
+    o("wonder", "autoplay", Flag, "on", "when the queue runs out, add songs from YouTube's mix of the last one"),
     o("wonder", "results", Num(3.0, 20.0), "5", "how many songs a search lists"),
     o("wonder", "open_as", Pick(&["window", "pill"]), "window", "what running seiza-wonder opens first: the whole window or the small pill"),
     o("wonder", "cache_gb", Num(1.0, 100.0), "2", "gigabytes of songs kept on disk for instant replays; the oldest go first"),

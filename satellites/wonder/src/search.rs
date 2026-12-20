@@ -35,6 +35,16 @@ pub fn search(query: &str, count: usize) -> Result<Vec<Track>, String> {
     Ok(parse(&String::from_utf8_lossy(&out.stdout)))
 }
 
+/// YouTube's own "mix" for a track: songs that go well after it. Blocks like `search`.
+pub fn mix(id: &str) -> Result<Vec<Track>, String> {
+    search(&format!("https://www.youtube.com/watch?v={id}&list=RD{id}"), 25)
+}
+
+/// What of a mix is worth queueing: songs not in `seen`, and no live streams or hour-long uploads.
+pub fn fresh(mix: Vec<Track>, seen: &std::collections::HashSet<String>) -> Vec<Track> {
+    mix.into_iter().filter(|t| !seen.contains(&t.id) && (60..=600).contains(&t.secs)).take(3).collect()
+}
+
 fn parse(out: &str) -> Vec<Track> {
     out.lines()
         .filter_map(|l| {
@@ -48,6 +58,14 @@ fn parse(out: &str) -> Vec<Track> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mix_skips_what_was_heard_and_what_is_no_song() {
+        let t = |id: &str, secs| Track { id: id.into(), title: id.into(), artist: String::new(), secs };
+        let mix = vec![t("seed", 200), t("live", 0), t("hour", 3600), t("a", 200), t("b", 60), t("c", 600), t("d", 200)];
+        let got: Vec<String> = fresh(mix, &["seed".to_string()].into()).into_iter().map(|t| t.id).collect();
+        assert_eq!(got, ["a", "b", "c"]);
+    }
 
     #[test]
     fn results_are_read_and_unknowns_become_empty() {

@@ -9,7 +9,7 @@ use crate::search::{self, Track};
 use seiza_common::draw::{blend, shared_font, Canvas, Text};
 use seiza_common::kit::{self, Glide, Thread, PILL_W};
 use seiza_common::palette::{palette, rgba};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Instant;
 
@@ -48,6 +48,7 @@ enum Msg {
     Results(String, Result<Vec<Track>, String>),
     Lyrics(String, Option<Lyrics>),
     Cover(String, Option<Canvas>),
+    Thumb(String, Option<Canvas>),
 }
 
 pub struct Ui {
@@ -77,6 +78,7 @@ pub struct Ui {
     track_id: Option<String>, // the track the lyrics and cover below are for
     lyrics: Job<Lyrics>,
     cover: Option<Canvas>,
+    thumbs: HashMap<String, Option<Canvas>>, // list pictures by id; None while on its way, or if there is none
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
     w: f32,
@@ -159,6 +161,7 @@ impl Ui {
             track_id: None,
             lyrics: Job::Idle,
             cover: None,
+            thumbs: HashMap::new(),
             tx,
             rx,
             w: 1200.0,
@@ -277,6 +280,10 @@ impl Ui {
                 }
                 Msg::Lyrics(id, l) if self.track_id.as_deref() == Some(&id) => self.lyrics = l.map_or(Job::Failed(String::new()), Job::Done),
                 Msg::Cover(id, c) if self.track_id.as_deref() == Some(&id) => self.cover = c,
+                Msg::Thumb(id, c) => {
+                    self.thumbs.insert(id, c);
+                    self.stale = true;
+                }
                 _ => {}
             }
         }
@@ -310,13 +317,62 @@ impl Ui {
                 });
             }
         }
+        self.want_thumbs();
         if self.saved_at.is_some_and(|t| t.elapsed().as_secs_f32() > 2.5) {
             self.saved_at = None;
         }
         let key = self.state_key();
-        let changed = key != self.shown || self.glides(); // a gliding star is a change every tick
+        let changed = self.stale || key != self.shown || self.glides(); // a gliding star is a change every tick
         self.stale |= changed;
         changed
+    }
+
+    /// Ask for the pictures of the rows on show that have none yet, one after the other on their own thread.
+    fn want_thumbs(&mut self) {
+        let rows: Vec<Track> = match (&self.results, self.page) {
+            (Job::Done(v), 1) => v.clone(),
+            (_, 3) => {
+                let (vis, start) = self.list_rows();
+                self.hist.iter().skip(start).take(vis).cloned().collect()
+            }
+            _ => return,
+        };
+        let new: Vec<Track> = rows.into_iter().filter(|t| !self.thumbs.contains_key(&t.id)).collect();
+        if new.is_empty() {
+            return;
+        }
+        self.thumbs.extend(new.iter().map(|t| (t.id.clone(), None)));
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            for t in new {
+                let _ = tx.send(Msg::Thumb(t.id.clone(), cover::sized(&t, 96, 54, 8.0)));
+            }
+        });
+    }
+
+    /// The picture in a list row, or the little star until it is here.
+    fn thumb(&self, cv: &mut Canvas, id: &str, x: f32, y: f32) {
+        let p = palette();
+        match self.thumbs.get(id) {
+            Some(Some(c)) => cv.over(c, x as i32, y as i32),
+            _ => {
+                cv.round_rect(x, y, 96.0, 54.0, 8.0, rgba(p.sky, 1.0));
+                cv.sparkle(x + 48.0, y + 27.0, 9.0, rgba(p.star, 0.8));
+            }
+        }
+    }
+
+    /// "play me something": a song from the history, which autoplay then carries on from.
+    pub fn surprise(&mut self) {
+        let mut hist = history::list();
+        hist.retain(|t| self.current().is_none_or(|c| c.id != t.id));
+        if hist.is_empty() {
+            return self.go(3); // that page says there is nothing to pick from yet
+        }
+        let roll = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos() as usize);
+        let t = hist.swap_remove(roll % hist.len());
+        self.with_player(|p| p.play_now(t));
+        self.stale = true;
     }
 
     /// Everything a tick can change that shows.
@@ -603,6 +659,10 @@ impl Ui {
             return true;
         }
         let (bx, by, bw, bh) = g.save;
+        if x >= bx - bw - 12.0 && x <= bx - 12.0 && y >= by && y <= by + bh {
+            self.surprise();
+            return true;
+        }
         if !self.queue.is_empty() && x >= bx && x <= bx + bw && y >= by && y <= by + bh {
             self.save_queue();
             return true;
@@ -713,7 +773,7 @@ impl Ui {
         }
         let base = g.oy + self.h - 22.0;
         let hint = match self.page {
-            0 => "up/down: volume  \u{b7}  type or paste to search  \u{b7}  space: play or pause  \u{b7}  ctrl+s: save the queue",
+            0 => "up/down: volume  \u{b7}  type to search  \u{b7}  ctrl+p: surprise me  \u{b7}  space: pause  \u{b7}  ctrl+s: save",
             1 => "enter: search, then add to the queue  \u{b7}  up/down: choose  \u{b7}  click: play now",
             2 => "enter or click: play it, replacing the queue  \u{b7}  up/down: choose  \u{b7}  Delete or x: remove",
             _ => "enter or click: play it now  \u{b7}  up/down: choose  \u{b7}  Delete or x: forget it",
@@ -969,6 +1029,8 @@ impl Ui {
     fn draw_queue(&mut self, cv: &mut Canvas, g: &Geo) {
         let p = palette();
         let lx = g.ox + PAD;
+        let (bx, by, bw, bh) = g.save;
+        kit::pill_button(cv, &mut self.t13, (bx - bw - 12.0, by, bw, bh), "play me something", false);
         if self.queue.is_empty() {
             self.t13.draw(cv, lx, g.queue_y - 10.0, "queue \u{b7} empty", rgba(p.text, 0.5));
             return;
@@ -1012,8 +1074,7 @@ impl Ui {
                     let hot = i == self.sel;
                     cv.round_rect(x, y, rw, ROW_H, 14.0, rgba(if hot { p.star } else { p.text }, if hot { 0.8 } else { 0.10 }));
                     cv.round_rect(x + 1.0, y + 1.0, rw - 2.0, ROW_H - 2.0, 13.0, rgba(p.panel, 1.0));
-                    cv.round_rect(x + 12.0, y + 11.0, 96.0, 54.0, 8.0, rgba(p.sky, 1.0));
-                    cv.sparkle(x + 60.0, y + 38.0, 9.0, rgba(p.star, 0.8));
+                    self.thumb(cv, &t.id, x + 12.0, y + 11.0);
                     let room = rw - 140.0 - 110.0;
                     let name = fit(&mut self.t15, &t.title, room);
                     self.t15.draw(cv, x + 124.0, y + 32.0, &name, rgba(p.text, 1.0));
@@ -1046,8 +1107,7 @@ impl Ui {
             let hot = start + k == self.psel;
             cv.round_rect(x, y, rw, ROW_H, 14.0, rgba(if hot { p.star } else { p.text }, if hot { 0.8 } else { 0.10 }));
             cv.round_rect(x + 1.0, y + 1.0, rw - 2.0, ROW_H - 2.0, 13.0, rgba(p.panel, 1.0));
-            cv.round_rect(x + 12.0, y + 11.0, 96.0, 54.0, 8.0, rgba(p.sky, 1.0));
-            cv.sparkle(x + 60.0, y + 38.0, 9.0, rgba(p.star, 0.8));
+            self.thumb(cv, &t.id, x + 12.0, y + 11.0);
             let name = fit(&mut self.t15, &t.title, rw - 140.0 - 80.0);
             self.t15.draw(cv, x + 124.0, y + 32.0, &name, rgba(p.text, 1.0));
             let by = if t.artist.is_empty() { "unknown channel".to_string() } else { t.artist.clone() };
