@@ -6,7 +6,7 @@ use crate::player::{Shared, State};
 use crate::history;
 use crate::playlists::{self, Playlist};
 use crate::search::{self, Track};
-use seiza_common::draw::{blend, shared_font, Canvas, Text};
+use seiza_common::draw::{fit, blend, shared_font, Canvas, Text};
 use seiza_common::kit::{self, Glide, Thread, PILL_W};
 use seiza_common::palette::{palette, rgba};
 use std::collections::HashSet;
@@ -98,18 +98,6 @@ pub struct Ui {
 fn clock(secs: f64) -> String {
     let s = secs.max(0.0) as u64;
     format!("{}:{:02}", s / 60, s % 60)
-}
-
-/// `s` cut to `room` with ".." at the end when it does not fit.
-fn fit(t: &mut Text, s: &str, room: f32) -> String {
-    if t.width(s) <= room {
-        return s.to_string();
-    }
-    let mut out = s.to_string();
-    while !out.is_empty() && t.width(&format!("{out}..")) > room {
-        out.pop();
-    }
-    format!("{out}..")
 }
 
 /// Where everything sits, for drawing and for hit tests alike.

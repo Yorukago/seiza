@@ -17,6 +17,19 @@ impl Lyrics {
         }
         self.lines.iter().rposition(|(t, _)| *t <= pos + 0.15)
     }
+
+    /// The sung line at `pos` with its neighbours, pauses skipped on either side; None when not synced.
+    pub fn around(&self, pos: f32) -> Option<[String; 3]> {
+        if !self.synced || self.lines.is_empty() {
+            return None;
+        }
+        let cur = self.current(pos);
+        let said = |l: &&(f32, String)| !l.1.is_empty();
+        let text = |l: Option<&(f32, String)>| l.map_or_else(String::new, |l| l.1.clone());
+        let before = self.lines[..cur.unwrap_or(0)].iter().rev().find(said);
+        let after = self.lines[cur.map_or(0, |i| i + 1)..].iter().find(said);
+        Some([text(before), text(cur.map(|i| &self.lines[i])), text(after)])
+    }
 }
 
 /// A YouTube title as a search for a song: no brackets, no slashes.
@@ -126,6 +139,15 @@ mod tests {
         assert!(!plain.synced, "no timed lines in range: the plain ones");
         assert_eq!(pick(json, 400), None, "nothing about that long");
         assert_eq!(pick("not json", 10), None);
+    }
+
+    #[test]
+    fn neighbours_skip_pauses_and_stop_at_the_ends() {
+        let l = Lyrics { synced: true, lines: vec![(5.0, "a".into()), (8.0, "".into()), (10.0, "b".into())] };
+        let s = |a: &str, b: &str, c: &str| Some([a.to_string(), b.into(), c.into()]);
+        assert_eq!(l.around(1.0), s("", "", "a"));
+        assert_eq!(l.around(9.0), s("a", "", "b"));
+        assert_eq!(l.around(99.0), s("a", "b", ""));
     }
 
     #[test]

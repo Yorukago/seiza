@@ -715,6 +715,18 @@ impl Canvas {
     }
 }
 
+/// `s` cut to `room` with ".." at the end when it does not fit.
+pub fn fit(t: &mut Text, s: &str, room: f32) -> String {
+    if t.width(s) <= room {
+        return s.to_string();
+    }
+    let mut out = s.to_string();
+    while !out.is_empty() && t.width(&format!("{out}..")) > room {
+        out.pop();
+    }
+    format!("{out}..")
+}
+
 #[cfg(test)]
 mod emoji_tests {
     use super::*;

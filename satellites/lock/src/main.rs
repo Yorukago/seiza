@@ -359,6 +359,7 @@ smithay_client_toolkit::delegate_dispatch2!(Lock);
 
 fn dump(path: &str, typed: usize, ms: u64) {
     let mut ui = Ui::new();
+    ui.key(typed, Status::Idle); // picks up the lyrics, if a song is playing
     ui.render(1920, 1080, 0, Status::Idle);
     let mut cv = ui.render(1920, 1080, typed, Status::Idle);
     for _ in 0..ms / 40 { // let the animation run for `ms`, a frame every 40 ms, and keep the last one
