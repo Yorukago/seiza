@@ -174,6 +174,7 @@ pub fn pages() -> Vec<Page> {
                 row("frame/screen", "screen corners", "round the display itself, 0 is off", Ctl::Slider(0.0, 48.0, 1.0), "22"),
             ]),
             card("night light", vec![
+                tog("night/enabled", "night light", "warms the screens on the schedule below", "1"),
                 row("night/temp", "warmth", "kelvin at full warmth, like 3400; 0 is off", Ctl::Slider(0.0, 6500.0, 100.0), "0"),
                 row("night/from", "warms from", "as HH:MM", Ctl::Path, "20:00"),
                 row("night/to", "cools from", "as HH:MM", Ctl::Path, "07:00"),
@@ -644,6 +645,9 @@ impl Ui {
         self.values.insert(id, val.clone());
         self.stale = true;
         self.ctl_stale = true;
+        if id == "night/enabled" && val == "1" && self.values["night/temp"].parse() == Ok(0.0) {
+            self.set("night/temp", "3400".into()); // switched on with no warmth would do nothing
+        }
         let (file, key) = id.split_once('/').unwrap();
         let saved = match file {
             "widgets" => {

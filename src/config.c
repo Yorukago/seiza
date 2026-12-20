@@ -77,6 +77,7 @@ void output_power_init(struct tinywl_server *server) {
  * It cannot go through the scene: scenefx's renderer ignores a colour transform handed to the scene. */
 static double g_night_temp;                   /* kelvin at full warmth; 0 = no schedule */
 static int g_night_from = 20 * 60, g_night_to = 7 * 60; /* minutes of the day */
+static bool g_night_scheduled = true;        /* night { enabled off }: keep the warmth, skip the schedule */
 int g_night_force = -1;                /* -1 follow the schedule, 0 off, 1 on */
 static double g_night_last = 6500;            /* the temperature the screens were last set to */
 struct wlr_color_transform *g_night_tr; /* NULL = colours untouched */
@@ -100,7 +101,7 @@ void night_output(struct wlr_output *o) {
 
 void night_apply(struct tinywl_server *server) {
 	double f = g_night_force >= 0 ? g_night_force : 0;
-	if (g_night_force < 0 && g_night_temp > 0) {
+	if (g_night_force < 0 && g_night_scheduled && g_night_temp > 0) {
 		time_t now = time(NULL);
 		struct tm tm;
 		localtime_r(&now, &tm);
@@ -276,7 +277,9 @@ void frame_colors_load(struct tinywl_server *server) {
 	g_night_temp = 0;
 	g_night_from = 20 * 60;
 	g_night_to = 7 * 60;
+	g_night_scheduled = true;
 	if ((kdl = cfg_kdl(server, "night"))) {
+		g_night_scheduled = !strstr(kdl, "enabled=0");
 		const char *t = strstr(kdl, "temp="), *f = strstr(kdl, "from="), *e = strstr(kdl, "to=");
 		int h, m;
 		if (t) {
