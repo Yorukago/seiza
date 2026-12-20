@@ -137,6 +137,7 @@ pub const OPTS: &[Opt] = &[
     o("weather", "units", Pick(&["metric", "imperial"]), "metric", "degrees C or F"),
     o("calendar", "source", Text, "", "an .ics file or address (a calendar's private link); repeating events show once"),
     o("scratch", "cmd", Text, "", "starts the dropdown terminal; its window must have the app id seiza-scratch. Empty is `kitty --class seiza-scratch`"),
+    o("night", "enabled", Flag, "on", "follow the night light schedule; off keeps your warmth for later"),
     o("night", "temp", Num(0.0, 6500.0), "0", "colour temperature in kelvin at full warmth, like 3400; 0 is off"),
     o("night", "from", Text, "20:00", "when the screen starts to warm, as HH:MM"),
     o("night", "to", Text, "07:00", "when it starts to cool back, as HH:MM"),
