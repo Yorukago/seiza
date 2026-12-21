@@ -1,6 +1,7 @@
 //! seiza-bar: a top bar for Seiza, as three floating islands: the mode star, the clock and what is playing
 //! on the left; one star per star of the sky in the middle (click or Super+1..9 to fly there; the bright one
 //! is where you are; pointing at one names it); the PC status, sound, battery and network on the right.
+mod menu;
 mod tray;
 
 use std::{process::Command, sync::{Arc, Mutex, mpsc}, thread, time::{Duration, Instant}};
@@ -52,6 +53,7 @@ const FONT_PX: f32 = 15.0;
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
 const BTN_MIDDLE: u32 = 0x112;
+const MENU_TOP: f32 = 8.0 + ISLAND_H as f32 + 4.0; // just under the bar
 const TICK: Duration = Duration::from_millis(250);
 
 fn date_text() -> String {
@@ -134,7 +136,10 @@ fn spawn_poller(cell: Arc<Mutex<Option<Polled>>>) -> mpsc::Sender<()> {
             let p = Polled { volume: read_volume("@DEFAULT_AUDIO_SINK@"), mic: read_volume("@DEFAULT_AUDIO_SOURCE@"), media: read_media(), net, bt, unread: seiza_common::notes::unread() };
             *cell.lock().unwrap() = Some(p);
             match poked.recv_timeout(Duration::from_secs(2)) {
-                Ok(()) => thread::sleep(Duration::from_millis(80)), // let the wpctl that caused the poke finish
+                Ok(()) => {
+                    n = 0; // network and bluetooth too: the poke may be about them
+                    thread::sleep(Duration::from_millis(80)); // let the wpctl that caused the poke finish
+                }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
@@ -160,6 +165,29 @@ fn wpctl(args: &'static [&'static str]) {
     thread::spawn(move || {
         let _ = Command::new("wpctl").args(args).status();
     });
+}
+
+/// Right click on the network icon: the Wi-Fi radio on or off. Not on a cable, where it would change nothing you see.
+fn toggle_wifi(poke: mpsc::Sender<()>) {
+    thread::spawn(move || {
+        let on = Command::new("nmcli").args(["radio", "wifi"]).output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "enabled");
+        let _ = Command::new("nmcli").args(["radio", "wifi", if on { "off" } else { "on" }]).status();
+        let _ = poke.send(());
+    });
+}
+
+fn toggle_bluetooth(on: bool, poke: mpsc::Sender<()>) {
+    thread::spawn(move || {
+        let _ = Command::new("bluetoothctl").args(["power", if on { "off" } else { "on" }]).status();
+        let _ = poke.send(());
+    });
+}
+
+/// A tray menu on show: a clear surface over the whole screen, so a click anywhere else closes it.
+struct Popup {
+    layer: LayerSurface,
+    menu: menu::Menu,
+    size: (u32, u32), // 0 until configured
 }
 
 /// Where a star's name goes: (x, width) of its pill, centred under the star but kept on the bar.
@@ -223,6 +251,11 @@ struct Bar {
     star_x: Vec<f32>,          // where each star is drawn
     tray: Option<tray::Tray>,
     tray_hits: Vec<(f32, f32)>, // x range of each tray icon
+    net_hit: (f32, f32),        // x ranges a right click toggles
+    bt_hit: (f32, f32),
+    popup: Option<Popup>,
+    menus: channel::Sender<menu::Menu>,
+    output: Option<wl_output::WlOutput>, // the screen the bar is on, so a menu opens on the same one
     cpu: Option<u32>,
     cpu_prev: Option<(u64, u64)>,
     show: Modules, // which modules the settings page switched on
@@ -343,6 +376,7 @@ impl Bar {
             *rx
         };
         self.tray_hits.clear();
+        (self.net_hit, self.bt_hit) = ((0.0, 0.0), (0.0, 0.0));
         let icons = self.tray.as_ref().map(|t| t.items.lock().unwrap().clone()).unwrap_or_default();
         if !icons.is_empty() {
             let tw = icons.len() as f32 * (tray::ICON as f32 + 6.0) - 6.0;
@@ -379,6 +413,7 @@ impl Bar {
                 rc.round_rect(x + 39.0, cy - 15.0, 7.0, 7.0, 3.5, accent); // something new in the panel
             }
             self.hit(x - 12.0, 64.0, Act::Panel);
+            (self.net_hit, self.bt_hit) = ((x - 12.0, x + 20.0), (x + 20.0, x + 52.0));
         }
         if self.show.quick {
             let x = seg(&mut rx, &mut any, &mut rc, 42.0);
@@ -475,6 +510,56 @@ impl Bar {
         self.dirty = true;
     }
 
+    fn open_menu(&mut self, qh: &QueueHandle<Self>, shell: &LayerShell, menu: menu::Menu) {
+        let surface = self.compositor.create_surface(qh);
+        let layer = shell.create_layer_surface(qh, surface, Layer::Overlay, Some("seiza-bar-menu"), self.output.as_ref());
+        layer.set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
+        layer.set_exclusive_zone(-1); // the whole screen, the bar's room included
+        layer.commit();
+        self.popup = Some(Popup { layer, menu, size: (0, 0) });
+    }
+
+    fn draw_menu(&mut self) {
+        let Some(pop) = &self.popup else { return };
+        let (w, h) = (pop.size.0 as usize, pop.size.1 as usize);
+        if w == 0 || h == 0 {
+            return;
+        }
+        let mut cv = Canvas { w, h, px: vec![0; w * h] };
+        pop.menu.draw(&mut cv, &mut self.text);
+        let Ok((buffer, canvas)) = self.pool.create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Argb8888) else { return };
+        // shortcut: little-endian, as in `tick`.
+        let bytes = unsafe { std::slice::from_raw_parts(cv.px.as_ptr() as *const u8, cv.px.len() * 4) };
+        canvas[..bytes.len()].copy_from_slice(bytes);
+        let surface = pop.layer.wl_surface();
+        surface.damage_buffer(0, 0, w as i32, h as i32);
+        buffer.attach_to(surface).expect("buffer attach");
+        pop.layer.commit();
+    }
+
+    fn menu_pointer(&mut self, e: &PointerEvent) {
+        let Some(pop) = &mut self.popup else { return };
+        let (x, y, screen) = (e.position.0 as f32, e.position.1 as f32, pop.size.0 as f32);
+        match e.kind {
+            PointerEventKind::Motion { .. } => {
+                if pop.menu.motion(&mut self.text, screen, x, y) {
+                    self.draw_menu();
+                }
+            }
+            PointerEventKind::Press { .. } => match pop.menu.press(&mut self.text, screen, x, y) {
+                menu::Press::Stay => self.draw_menu(),
+                press => {
+                    if let (menu::Press::Send(id), Some(t)) = (press, &self.tray) {
+                        t.choose(&pop.menu, id);
+                    }
+                    self.popup = None;
+                    self.left_at = Some(Instant::now()); // autohide: the bar may go now
+                }
+            },
+            _ => {}
+        }
+    }
+
     fn tick(&mut self, qh: &QueueHandle<Self>) {
         let clock = format!("{}{}", date_text(), time_text());
         if clock != self.clock {
@@ -503,7 +588,7 @@ impl Bar {
                 (self.media, self.mic, self.net, self.bt, self.volume, self.unread) = (p.media, p.mic, p.net, p.bt, p.volume, p.unread);
                 self.dirty = true;
             }
-        if self.show.autohide && !self.hidden && self.left_at.is_some_and(|t| t.elapsed() > HIDE_AFTER) {
+        if self.show.autohide && !self.hidden && self.popup.is_none() && self.left_at.is_some_and(|t| t.elapsed() > HIDE_AFTER) {
             self.set_hidden(true);
         }
         if !self.configured || self.frame_pending || !self.dirty {
@@ -540,7 +625,11 @@ impl CompositorHandler for Bar {
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
         self.frame_pending = false;
     }
-    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, s: &wl_surface::WlSurface, o: &wl_output::WlOutput) {
+        if s == self.layer.wl_surface() {
+            self.output = Some(o.clone());
+        }
+    }
     fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
 }
 
@@ -554,10 +643,21 @@ impl OutputHandler for Bar {
 }
 
 impl LayerShellHandler for Bar {
-    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface) {
-        self.exit = true;
+    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
+        if layer.wl_surface() == self.layer.wl_surface() {
+            self.exit = true;
+        } else {
+            self.popup = None;
+        }
     }
-    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface, c: LayerSurfaceConfigure, _: u32) {
+    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface, c: LayerSurfaceConfigure, _: u32) {
+        if layer.wl_surface() != self.layer.wl_surface() {
+            if let Some(pop) = self.popup.as_mut().filter(|p| p.layer.wl_surface() == layer.wl_surface()) {
+                pop.size = c.new_size;
+                self.draw_menu();
+            }
+            return;
+        }
         self.width = c.new_size.0.max(1);
         self.configured = true;
         self.dirty = true;
@@ -592,6 +692,10 @@ impl SeatHandler for Bar {
 impl PointerHandler for Bar {
     fn pointer_frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for e in events {
+            if self.popup.as_ref().is_some_and(|p| &e.surface == p.layer.wl_surface()) {
+                self.menu_pointer(e);
+                continue;
+            }
             if &e.surface != self.layer.wl_surface() {
                 continue;
             }
@@ -615,11 +719,25 @@ impl PointerHandler for Bar {
             let x = e.position.0 as f32;
             let on_volume = x >= self.vol_hit.0 && x < self.vol_hit.1;
             if let PointerEventKind::Press { button, .. } = e.kind {
-                let method = match button { BTN_LEFT => "Activate", BTN_RIGHT => "ContextMenu", BTN_MIDDLE => "SecondaryActivate", _ => "" };
+                let method = match button { BTN_LEFT => "Activate", BTN_MIDDLE => "SecondaryActivate", _ => "" };
                 if let (Some(i), Some(t)) = (self.tray_hits.iter().position(|&(a, b)| x >= a && x < b), &self.tray) {
-                    if !method.is_empty() {
+                    if button == BTN_RIGHT {
+                        let (a, b) = self.tray_hits[i];
+                        t.menu(i, (a + b) / 2.0 + 12.0, self.menus.clone()); // 12: the bar's side margin
+                    } else if !method.is_empty() {
                         t.click(i, method);
                     }
+                    continue;
+                }
+                let within = |r: (f32, f32)| x >= r.0 && x < r.1;
+                if button == BTN_RIGHT && within(self.net_hit) {
+                    if self.net != "eth" {
+                        toggle_wifi(self.poke.clone());
+                    }
+                    continue;
+                }
+                if button == BTN_RIGHT && within(self.bt_hit) {
+                    toggle_bluetooth(self.bt, self.poke.clone());
                     continue;
                 }
             }
@@ -702,6 +820,7 @@ fn main() {
     }
     layer.commit();
 
+    let (menus, menus_rx) = channel::channel::<menu::Menu>();
     let polled = Arc::new(Mutex::new(None));
     let poke = spawn_poller(polled.clone());
     let mut app = Bar {
@@ -736,6 +855,11 @@ fn main() {
         star_x: Vec::new(),
         tray: None,
         tray_hits: Vec::new(),
+        net_hit: (0.0, 0.0),
+        bt_hit: (0.0, 0.0),
+        popup: None,
+        menus,
+        output: None,
         cpu: None,
         cpu_prev: None,
         show: Modules::load(),
@@ -764,6 +888,7 @@ fn main() {
         });
     }
 
+    let menu_qh = qh.clone();
     let mut event_loop: EventLoop<Bar> = EventLoop::try_new().unwrap();
     let handle = event_loop.handle();
     WaylandSource::new(conn, event_queue).insert(handle.clone()).unwrap();
@@ -793,6 +918,14 @@ fn main() {
         app.tray = tray::Tray::start(wake);
     }
     handle.insert_source(wake_rx, |_, _, app: &mut Bar| app.dirty = true).unwrap();
+    let qh_menu = menu_qh;
+    handle
+        .insert_source(menus_rx, move |ev, _, app: &mut Bar| {
+            if let channel::Event::Msg(menu) = ev {
+                app.open_menu(&qh_menu, &layer_shell, menu);
+            }
+        })
+        .unwrap();
 
     let signal = event_loop.get_signal();
     event_loop

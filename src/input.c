@@ -83,7 +83,7 @@ void keyboard_handle_destroy(struct wl_listener *listener, void *data) {
 }
 
 /* input { } from seiza.kdl: what libinput is told about touchpads and mice, and how fast held keys repeat. */
-static struct { bool tap, natural, mouse_natural; double accel; int rate, delay; } g_input = {true, false, false, 0, 25, 600};
+static struct { bool tap, dwt, left_handed, natural, mouse_natural; double accel; int rate, delay; } g_input = {true, true, false, false, false, 0, 25, 600};
 
 void server_new_keyboard(struct tinywl_server *server,
 		struct wlr_input_device *device) {
@@ -147,6 +147,12 @@ static void pointer_apply(struct libinput_device *li) {
 		bool touchpad = libinput_device_config_tap_get_finger_count(li) > 0;
 		libinput_device_config_scroll_set_natural_scroll_enabled(li, touchpad ? g_input.natural : g_input.mouse_natural);
 	}
+	if (libinput_device_config_dwt_is_available(li)) {
+		libinput_device_config_dwt_set_enabled(li, g_input.dwt ? LIBINPUT_CONFIG_DWT_ENABLED : LIBINPUT_CONFIG_DWT_DISABLED);
+	}
+	if (libinput_device_config_left_handed_is_available(li)) {
+		libinput_device_config_left_handed_set(li, g_input.left_handed);
+	}
 	if (libinput_device_config_accel_is_available(li)) {
 		libinput_device_config_accel_set_speed(li, g_input.accel);
 	}
@@ -154,6 +160,8 @@ static void pointer_apply(struct libinput_device *li) {
 
 void input_cfg_load(struct tinywl_server *server) {
 	g_input.tap = true;
+	g_input.dwt = true;
+	g_input.left_handed = false;
 	g_input.natural = false;
 	g_input.mouse_natural = false;
 	g_input.accel = 0;
@@ -163,6 +171,8 @@ void input_cfg_load(struct tinywl_server *server) {
 	const char *k;
 	if (kdl) {
 		if ((k = strstr(kdl, "tap="))) g_input.tap = k[4] == '1';
+		if ((k = strstr(kdl, "disable_while_typing="))) g_input.dwt = k[21] == '1';
+		if ((k = strstr(kdl, "left_handed="))) g_input.left_handed = k[12] == '1';
 		if ((k = strstr(kdl, "natural_scroll="))) g_input.natural = k[15] == '1';
 		if ((k = strstr(kdl, "mouse_natural="))) g_input.mouse_natural = k[14] == '1';
 		if ((k = strstr(kdl, "accel="))) g_input.accel = atof(k + 6);
