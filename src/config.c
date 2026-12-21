@@ -244,6 +244,8 @@ void frame_colors_load(struct tinywl_server *server) {
 		GLOW_FOCUSED[i] = p.star[i] * strength;
 	}
 	GLOW_FOCUSED[3] = strength;
+	/* the glass: how many passes and how wide each one reaches */
+	wlr_scene_set_blur_data(server->scene, FRAME.blur == BLUR_STRONG ? 4 : 3, FRAME.blur == BLUR_STRONG ? 9 : 5, 0.02f, 1.0f, 1.0f, 1.1f);
 
 	motion_defaults(&server->motion);
 	snprintf(path, sizeof(path), "%s/motion", server->cfg_dir);

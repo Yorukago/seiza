@@ -282,6 +282,7 @@ struct tinywl_toplevel {
 	/* SEIZA window frame: a rounded plate behind the window (only its rim shows) and a bloom while focused. */
 	struct wlr_scene_rect *border;
 	struct wlr_scene_shadow *glow;
+	struct wlr_scene_blur *blur; /* frosted glass behind the window, in a hole cut out of the plate and the glow; off unless frame blur is on */
 	int mode; /* 0 normal, 1 maximized */
 	bool hidden; /* SEIZA: the scratch terminal, put away: still running, not drawn */
 	float faded;    /* 0 when fully shown; while it fades in, how much is still missing (the frame follows it) */
