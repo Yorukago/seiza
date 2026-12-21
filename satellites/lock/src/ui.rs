@@ -4,8 +4,8 @@
 use std::time::Instant;
 
 use seiza_common::{
-    draw::{blend, shared_font, Canvas, Rgba, Text},
-    local_time,
+    draw::{blend, fit, shared_font, Canvas, Rgba, Text},
+    local_time, nowline,
     palette::{palette, rgba},
 };
 
@@ -35,6 +35,7 @@ pub struct Ui {
     fast: bool,                       // something quick is moving (a pop, a shake): worth every frame the screen has
     battery: Option<(u32, bool)>,     // percent and charging, re-read every half minute; None on a desktop
     battery_read: Option<Instant>,
+    lyrics: Option<[String; 3]>,      // before, now, after, from seiza-wonder; read on every `key`
 }
 
 fn hash(n: u64) -> u64 {
@@ -140,12 +141,14 @@ impl Ui {
             fast: false,
             battery: None,
             battery_read: None,
+            lyrics: None,
         }
     }
 
     /// What decides whether a redraw is needed even when nothing is animating.
-    pub fn key(&self, typed: usize, status: Status) -> String {
-        format!("{}|{typed}|{status:?}", local_time(seiza_common::clock_fmt()))
+    pub fn key(&mut self, typed: usize, status: Status) -> String {
+        self.lyrics = nowline::read();
+        format!("{}|{typed}|{status:?}|{:?}", local_time(seiza_common::clock_fmt()), self.lyrics)
     }
 
     /// True while something on screen is moving by itself, so the caller should keep redrawing.
@@ -286,6 +289,14 @@ impl Ui {
             for i in 0..3 {
                 let x = x0 + (x1 - x0) * i as f32 / 2.0;
                 cv.sparkle(x, ly, 3.0, rgba(p.text, 0.22 + 0.12 * (now * 0.8 + i as f32 * 2.0).sin()));
+            }
+        }
+
+        // the song: the line being sung, with the one before and the one after it quieter
+        if let Some(lines) = &self.lyrics {
+            for (i, (line, alpha)) in lines.iter().zip([0.35, 0.9, 0.35]).enumerate() {
+                let s = fit(&mut self.small, line, fw * 0.8);
+                Self::centered(&mut self.small, &mut cv, cx, fh * 0.70 + 164.0 + 28.0 * i as f32, &s, rgba(p.text, alpha));
             }
         }
 

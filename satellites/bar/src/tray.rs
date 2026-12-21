@@ -1,7 +1,7 @@
 //! Tray icons: this process is the StatusNotifierWatcher and the host, so apps like Steam and Discord
 //! can put an icon in the bar. If another watcher already owns the name (waybar, say), there is no tray.
 //! shortcut: icons refresh every second rather than on NewIcon, themes other than hicolor are not searched,
-//! and a right click calls ContextMenu, so apps that only offer a dbusmenu show no menu; upgrade when it bites.
+//! upgrade when it bites. A right click opens the app's dbusmenu (menu.rs), or calls ContextMenu if it has none.
 use std::{
     sync::{Arc, Mutex},
     thread,
@@ -9,7 +9,16 @@ use std::{
 };
 
 use smithay_client_toolkit::reexports::calloop::channel;
-use zbus::{blocking::Connection, message::Header};
+use zbus::{
+    blocking::Connection,
+    message::Header,
+    zvariant::{OwnedObjectPath, OwnedValue},
+};
+
+use crate::{
+    menu::{self, Menu},
+    MENU_TOP,
+};
 
 pub const ICON: usize = 18;
 const SNI: &str = "org.kde.StatusNotifierItem";
@@ -84,7 +93,32 @@ impl Tray {
         Some(Tray { items, conn })
     }
 
-    /// `Activate` (left), `ContextMenu` (right) or `SecondaryActivate` (middle) on item `i`.
+    /// Right click on item `i`: send its menu down `out`, or ask the app to show its own if there is none to read.
+    pub fn menu(&self, i: usize, anchor: f32, out: channel::Sender<Menu>) {
+        let Some(it) = self.items.lock().unwrap().get(i).cloned() else { return };
+        let conn = self.conn.clone();
+        thread::spawn(move || {
+            let read = conn
+                .call_method(Some(it.dest.as_str()), it.path.as_str(), Some("org.freedesktop.DBus.Properties"), "Get", &(SNI, "Menu"))
+                .and_then(|r| r.body().deserialize::<OwnedValue>())
+                .and_then(|v| Ok(OwnedObjectPath::try_from(v)?))
+                .and_then(|path| Ok((menu::fetch(&conn, &it.dest, path.as_str())?, path)));
+            match read {
+                Ok((entries, path)) if !entries.is_empty() => {
+                    let _ = out.send(Menu::new(it.dest, path.to_string(), entries, anchor, MENU_TOP));
+                }
+                _ => drop(conn.call_method(Some(it.dest.as_str()), it.path.as_str(), Some(SNI), "ContextMenu", &(0i32, 0i32))),
+            }
+        });
+    }
+
+    /// Entry `id` of `menu` was clicked.
+    pub fn choose(&self, menu: &Menu, id: i32) {
+        let (conn, dest, path) = (self.conn.clone(), menu.dest.clone(), menu.path.clone());
+        thread::spawn(move || menu::clicked(&conn, &dest, &path, id));
+    }
+
+    /// `Activate` (left) or `SecondaryActivate` (middle) on item `i`.
     pub fn click(&self, i: usize, method: &'static str) {
         let Some(it) = self.items.lock().unwrap().get(i).cloned() else { return };
         let conn = self.conn.clone();

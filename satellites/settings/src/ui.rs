@@ -176,6 +176,7 @@ pub fn pages() -> Vec<Page> {
                 row("frame/screen", "screen corners", "round the display itself, 0 is off", Ctl::Slider(0.0, 48.0, 1.0), "22"),
             ]),
             card("night light", vec![
+                tog("night/enabled", "night light", "warms the screens on the schedule below", "1"),
                 row("night/temp", "warmth", "kelvin at full warmth, like 3400; 0 is off", Ctl::Slider(0.0, 6500.0, 100.0), "0"),
                 row("night/from", "warms from", "as HH:MM", Ctl::Path, "20:00"),
                 row("night/to", "cools from", "as HH:MM", Ctl::Path, "07:00"),
@@ -189,6 +190,8 @@ pub fn pages() -> Vec<Page> {
         Page { name: "input", blurb: "the touchpad, the mouse, the keyboard and the keys.", cards: vec![
             card("pointer", vec![
                 tog("input/tap", "tap to click", "tap a touchpad to click", "1"),
+                tog("input/disable_while_typing", "ignore touchpad while typing", "so a resting palm does not move the cursor", "1"),
+                tog("input/left_handed", "left handed", "swap the left and right buttons", "0"),
                 tog("input/natural_scroll", "touchpad natural scrolling", "content follows the fingers", "0"),
                 tog("input/mouse_natural", "mouse natural scrolling", "reverse the mouse wheel too", "0"),
                 row("input/accel", "pointer speed", "-1 is slowest, 1 is fastest, 0 is the default", Ctl::Slider(-1.0, 1.0, 0.05), "0"),
@@ -217,6 +220,7 @@ pub fn pages() -> Vec<Page> {
             ]),
             card("wonder", vec![
                 tog("wonder/lyrics", "lyrics", "look up synced lyrics for the song that plays", "1"),
+                tog("wonder/autoplay", "autoplay", "when the queue runs out, keep going with similar songs", "1"),
                 row("wonder/results", "search results", "how many songs a search lists", Ctl::Slider(3.0, 20.0, 1.0), "5"),
                 row("wonder/open_as", "opens as", "the whole window, or the small pill", Ctl::Choice(&["window", "pill"]), "window"),
                 row("wonder/cache_gb", "music cache", "gigabytes of songs kept for instant replays, the oldest go first", Ctl::Slider(1.0, 20.0, 1.0), "2"),
@@ -646,6 +650,9 @@ impl Ui {
         self.values.insert(id, val.clone());
         self.stale = true;
         self.ctl_stale = true;
+        if id == "night/enabled" && val == "1" && self.values["night/temp"].parse() == Ok(0.0) {
+            self.set("night/temp", "3400".into()); // switched on with no warmth would do nothing
+        }
         let (file, key) = id.split_once('/').unwrap();
         let saved = match file {
             "widgets" => {
