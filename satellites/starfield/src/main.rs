@@ -3,6 +3,8 @@
 //! Draws into a layer-shell background surface and follows the camera that
 //! `seiza subscribe` streams, so the sky drifts as you pan and spreads out as
 //! you zoom. Deeper layers move less than nearer ones.
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::{
     thread,
     time::{Duration, Instant},
@@ -161,6 +163,47 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// Where the moon is in its cycle: 0 new, 0.5 full. From the mean month, so within half a day or so.
+fn moon_phase(unix: u64) -> f64 {
+    const NEW_MOON: f64 = 947_182_440.0; // 2000-01-06 18:14 UTC
+    ((unix as f64 - NEW_MOON) / 86_400.0 / 29.530_588_853).rem_euclid(1.0)
+}
+
+/// Whether the point (dx, dy) of a moon of radius 1 is sunlit, as seen from the northern hemisphere.
+fn moon_lit(dx: f32, dy: f32, phase: f64) -> bool {
+    let edge = (1.0 - dy * dy).max(0.0).sqrt() * (std::f64::consts::TAU * phase).cos() as f32;
+    if phase < 0.5 { dx > edge } else { dx < -edge }
+}
+
+/// Whether wttr.in's description of the sky ("Light rain shower") means water is falling.
+fn is_rain(sky: &str) -> bool {
+    let s = sky.to_lowercase();
+    ["rain", "drizzle", "shower"].iter().any(|k| s.contains(k)) && !s.contains("snow") && !s.contains("sleet")
+}
+
+/// `sky { rain }`: on and off are what they say; auto asks wttr.in every half hour, as the weather card does.
+fn watch_rain() -> Arc<AtomicBool> {
+    let mode = seiza_common::config::get("sky", "rain").unwrap_or_default();
+    let raining = Arc::new(AtomicBool::new(mode == "on"));
+    if mode != "on" && mode != "off" {
+        let flag = raining.clone();
+        thread::spawn(move || {
+            let place = seiza_common::config::url_place(&seiza_common::config::get("weather", "place").unwrap_or_default());
+            let url = format!("https://wttr.in/{place}?format=%25C");
+            loop {
+                let out = std::process::Command::new("curl").args(["-sf", "-m", "10", &url]).output();
+                let sky = out.ok().filter(|o| o.status.success());
+                if let Some(o) = &sky {
+                    flag.store(is_rain(&String::from_utf8_lossy(&o.stdout)), Ordering::Relaxed);
+                }
+                // offline: keep what was there and look again sooner
+                thread::sleep(Duration::from_secs(if sky.is_some() { 1800 } else { 120 }));
+            }
+        });
+    }
+    raining
+}
+
 /// How far past the screen the nebula is painted, in pixels.
 const NEBULA_MARGIN: usize = 256;
 
@@ -227,9 +270,11 @@ struct Starfield {
     shooters: Vec<Shooter>,
     next_shot: f32,
     rng: u64,
-    shooting: bool, // `shooting`, `labels`, `threads` in ~/.config/seiza/sky: each on unless switched off
+    shooting: bool, // `shooting`, `labels`, `threads`, `moon` in ~/.config/seiza/sky: each on unless switched off
     labels: bool,
     threads: bool,
+    raining: Arc<AtomicBool>,
+    moon: bool,
     nebula_gain: f32, // SEIZA_STARFIELD_NEBULA or `nebula=` in ~/.config/seiza/sky: default 0.4; 1 = full colour, 0 = black sky
     bg: Vec<u32>,
     spent: Duration, // SEIZA_STARFIELD_TIMING: time spent drawing, over `frames` frames
@@ -404,6 +449,49 @@ impl Starfield {
         self.frame = cv.px;
     }
 
+    /// Tonight's moon, fixed near the top right. It covers the stars behind it.
+    fn draw_moon(&mut self) {
+        let (w, h) = (self.width as usize, self.height as usize);
+        let phase = moon_phase(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()));
+        let (cx, cy, r) = (w as f32 * 0.82, h as f32 * 0.18, h as f32 * 0.035);
+        let lit = (1.0 - (std::f64::consts::TAU * phase).cos() as f32) / 2.0;
+        glow(&mut self.frame, w, h, cx, cy, r * 1.6, [0.9, 0.9, 1.0], 0.25 * lit, false);
+        for py in (cy - r) as usize..=((cy + r) as usize).min(h.saturating_sub(1)) {
+            for px in (cx - r) as usize..=((cx + r) as usize).min(w.saturating_sub(1)) {
+                let (dx, dy) = ((px as f32 + 0.5 - cx) / r, (py as f32 + 0.5 - cy) / r);
+                let cover = ((1.0 - (dx * dx + dy * dy).sqrt()) * r).clamp(0.0, 1.0); // a soft rim
+                if cover == 0.0 {
+                    continue;
+                }
+                // four samples, so the shadow's edge is not jagged; the dark side keeps a little earthshine
+                let q = 0.25 / r;
+                let sun = [(-q, -q), (q, -q), (-q, q), (q, q)].iter().filter(|(ox, oy)| moon_lit(dx + ox, dy + oy, phase)).count() as f32 / 4.0;
+                let c: [f32; 3] = std::array::from_fn(|i| [0.13, 0.13, 0.19][i] * (1.0 - sun) + [0.93, 0.91, 0.84][i] * sun);
+                let under = self.frame[py * w + px];
+                let mix = |shift: u32, v: f32| (((under >> shift) & 0xFF) as f32 * (1.0 - cover) + v * 255.0 * cover) as u32;
+                self.frame[py * w + px] = 0xFF00_0000 | mix(16, c[0]) << 16 | mix(8, c[1]) << 8 | mix(0, c[2]);
+            }
+        }
+    }
+
+    /// Thin slanted streaks. Each drop's place follows from its number and the time, so nothing is kept between frames.
+    fn rain(&mut self, t: f32) {
+        let (w, h) = (self.width as usize, self.height as usize);
+        for i in 0..(w * h / 8000) as u64 {
+            let hv = hash(i ^ 0x7A19);
+            let near = unit(hv, 32); // nearer drops are longer, faster and brighter
+            let len = 10.0 + near * 16.0;
+            let y = (unit(hv, 0) * h as f32 + t * (600.0 + near * 500.0)) % (h as f32 + len) - len;
+            let x = (unit(hv, 16) * w as f32 + y * 0.18).rem_euclid(w as f32);
+            for step in 0..len as usize {
+                let (px, py) = ((x + step as f32 * 0.18) as usize, y + step as f32);
+                if px < w && py >= 0.0 && (py as usize) < h {
+                    add(&mut self.frame[py as usize * w + px], [0.65, 0.75, 0.95], (0.10 + near * 0.22) * step as f32 / len);
+                }
+            }
+        }
+    }
+
     fn shooting_stars(&mut self, dt: f32) {
         if !self.shooting || self.saving {
             self.shooters.clear();
@@ -488,6 +576,9 @@ impl Starfield {
         let t = self.start.elapsed().as_secs_f32();
         if !still {
             self.stars(wcx, wcy, t);
+            if self.moon {
+                self.draw_moon();
+            }
         }
         if !still || self.overview {
             self.seiza_stars(if still { 0.0 } else { t });
@@ -499,6 +590,9 @@ impl Starfield {
         }
         if !still {
             self.shooting_stars(dt as f32);
+            if !self.saving && self.raining.load(Ordering::Relaxed) {
+                self.rain(t);
+            }
         }
         if std::env::var_os("SEIZA_STARFIELD_TIMING").is_some() { // how long a frame takes to draw, averaged over 120
             self.spent += drawing.elapsed();
@@ -629,6 +723,8 @@ fn main() {
         shooting: seiza_common::config::flag("sky", "shooting", true),
         labels: seiza_common::config::flag("sky", "labels", true),
         threads: seiza_common::config::flag("sky", "threads", true),
+        raining: watch_rain(),
+        moon: seiza_common::config::flag("sky", "moon", true),
         nebula_gain: std::env::var("SEIZA_STARFIELD_NEBULA").ok().or_else(|| seiza_common::config::get("sky", "nebula")).and_then(|v| v.parse().ok()).unwrap_or(0.4),
         bg: Vec::new(),
         spent: Duration::ZERO,
@@ -707,6 +803,24 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_moon_follows_the_calendar() {
+        assert!((moon_phase(1_798_075_680) - 0.5).abs() < 0.03, "full moon of 2026-12-24");
+        assert!(moon_lit(0.0, 0.0, 0.5) && moon_lit(-0.9, 0.0, 0.5) && moon_lit(0.9, 0.0, 0.5));
+        assert!(!moon_lit(0.9, 0.0, 0.01) || !moon_lit(0.0, 0.0, 0.01), "new is dark");
+        assert!(moon_lit(0.5, 0.0, 0.25) && !moon_lit(-0.5, 0.0, 0.25), "first quarter: right half");
+    }
+
+    #[test]
+    fn rain_is_read_from_the_description() {
+        for yes in ["Light rain", "Patchy rain nearby", "Light drizzle", "Heavy rain shower"] {
+            assert!(is_rain(yes), "{yes}");
+        }
+        for no in ["Sunny", "Partly cloudy", "Light snow showers", "Light sleet", "Fog"] {
+            assert!(!is_rain(no), "{no}");
+        }
+    }
 
     #[test]
     fn slows_only_an_idle_sky_on_battery() {

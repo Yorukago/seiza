@@ -5,6 +5,14 @@ pub fn answer(q: &str) -> Option<String> {
     convert(q).or_else(|| calc(q))
 }
 
+/// `10m tea`: a reminder, as (number, unit, text); the unit is s, m or h.
+pub fn reminder(q: &str) -> Option<(u32, char, &str)> {
+    let (when, what) = q.trim().split_once(' ')?;
+    let unit = when.chars().last().filter(|c| "smh".contains(*c))?;
+    let n: u32 = when[..when.len() - 1].parse().ok().filter(|n| (1..=10_000).contains(n))?;
+    Some((n, unit, what.trim()))
+}
+
 fn calc(q: &str) -> Option<String> {
     // no row for a bare number or a bare word like `e` or `pi`: those are app searches
     if !q.chars().any(|c| "+-*/^%(".contains(c)) {
@@ -173,6 +181,15 @@ fn convert(q: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reminders_need_a_time_and_a_text() {
+        assert_eq!(reminder("10m tea"), Some((10, 'm', "tea")));
+        assert_eq!(reminder("2h call mum"), Some((2, 'h', "call mum")));
+        for no in ["10m", "0m tea", "10 m tea", "m tea", "10d tea", "-1m tea", "é tea"] {
+            assert_eq!(reminder(no), None, "{no}");
+        }
+    }
 
     #[test]
     fn sums() {

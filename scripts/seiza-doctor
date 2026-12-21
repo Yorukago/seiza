@@ -24,6 +24,7 @@ check wl-copy       "clipboard history, vault, screenshots" wl-clipboard
 check wl-paste      "clipboard history"                  wl-clipboard
 check grim          "screenshots"                        grim
 check slurp         "screenshot area picker"             slurp
+check tesseract     "copy text from the screen"          "tesseract tesseract-data-eng"
 check wf-recorder   "screen recording"                   wf-recorder
 check magick        "picture thumbnails, cover art"      imagemagick
 check wallust       "colors from a picture"              "wallust (or cargo install wallust)"
