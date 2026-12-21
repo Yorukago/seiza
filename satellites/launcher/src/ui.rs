@@ -496,6 +496,15 @@ mod tests {
     }
 
     #[test]
+    fn a_time_and_a_text_select_a_reminder_row() {
+        let mut u = ui(Style::List);
+        u.query = "1m tea".into();
+        u.refresh();
+        let it = u.item(u.sel).unwrap();
+        assert!(it.kind == Kind::Remind && it.line.starts_with("systemd-run "), "{}", it.line);
+    }
+
+    #[test]
     fn list_adds_command_and_web_rows_for_a_query() {
         let mut u = ui(Style::List);
         assert_eq!(u.items.len(), 4);
