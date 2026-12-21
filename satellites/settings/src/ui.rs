@@ -95,6 +95,7 @@ pub fn pages() -> Vec<Page> {
                 tog("sky/shooting", "shooting stars", "now and then", "1"),
                 tog("sky/labels", "star names", "in the overview", "1"),
                 tog("sky/moon", "moon", "tonight's real phase", "1"),
+                row("sky/rain", "rain", "auto follows the weather; rests on battery", Ctl::Choice(&["auto", "on", "off"]), "auto"),
                 tog("sky/threads", "threads", "the lines joining stars in the overview", "1"),
             ]),
         ]},
