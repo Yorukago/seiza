@@ -483,6 +483,9 @@ static void clamp_camera(struct tinywl_server *server, struct tinywl_output *o) 
 
 /* Re-place every window (and the star markers) through the camera of its output; call after a camera or zoom changes. */
 void relayout_all(struct tinywl_server *server) {
+	if (!server->cursor) {
+		return; /* shutting down: the outputs go after the scene, so there is nothing left to place */
+	}
 	struct tinywl_output *o;
 	wl_list_for_each(o, &server->outputs, link) {
 		clamp_camera(server, o);
