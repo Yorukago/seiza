@@ -102,6 +102,8 @@ pub fn pages() -> Vec<Page> {
                 row("frame/radius", "corner roundness", "in pixels", Ctl::Slider(0.0, 32.0, 1.0), "14"),
                 row("frame/border", "frame thickness", "in pixels", Ctl::Slider(0.0, 8.0, 1.0), "2"),
                 row("frame/glow", "glow", "the bloom behind a window", Ctl::Choice(&["off", "soft", "bright"]), "soft"),
+                row("frame/opacity", "window opacity", "percent; makes any app see-through, fullscreen stays solid", Ctl::Slider(30.0, 100.0, 5.0), "100"),
+                row("frame/blur", "frosted glass", "blurs the sky behind see-through windows, like a terminal with background_opacity below 1", Ctl::Choice(&["off", "soft", "strong"]), "off"),
             ]),
             card("tiling", vec![
                 tog("layout/tile", "tile every star", "super+t flips one star", "0"),

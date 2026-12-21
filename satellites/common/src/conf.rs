@@ -106,6 +106,8 @@ pub const OPTS: &[Opt] = &[
     o("window", "radius", Num(0.0, 32.0), "14", "corner roundness, in pixels"),
     o("window", "border", Num(0.0, 8.0), "2", "frame thickness, in pixels"),
     o("window", "glow", Pick(&["off", "soft", "bright"]), "soft", "the bloom behind a window"),
+    o("window", "opacity", Num(30.0, 100.0), "100", "how solid every window is, in percent; fullscreen windows stay solid"),
+    o("window", "blur", Pick(&["off", "soft", "strong"]), "off", "frosted glass behind see-through windows (a terminal with background_opacity below 1)"),
     o("bar", "screens", Flag, "on", "a bar on every monitor, not only the main one; tray icons stay on the main one"),
     o("bar", "date", Flag, "on", "the date next to the clock"),
     o("bar", "stats", Flag, "on", "cpu and ram"),
@@ -471,7 +473,7 @@ pub(crate) mod tests {
     fn mistakes_are_named_with_their_line_and_the_rest_still_loads() {
         let c = parse("window {\n  radius big\n  glow loud\n  radsius 3\n  border 4\n}\nbinds {\n  Super+x { warp 1 }\n  Hyper+x { quit }\n  Super+q { goto }\n  Super+z { goto 2 }\n}\nforecast {}\nautostart {}");
         let all = c.errors.join("\n");
-        for want in ["seiza.kdl:2: window.radius: expected a number", "seiza.kdl:3: window.glow: `loud` is not one of off, soft, bright", "seiza.kdl:4: unknown option `window.radsius` (valid: radius, border, glow)", "seiza.kdl:8: unknown action `warp`", "seiza.kdl:9: `Hyper+x` is not a key combo", "seiza.kdl:10: `goto` takes 1 value(s), got 0", "seiza.kdl:13: unknown section `forecast`"] {
+        for want in ["seiza.kdl:2: window.radius: expected a number", "seiza.kdl:3: window.glow: `loud` is not one of off, soft, bright", "seiza.kdl:4: unknown option `window.radsius` (valid: radius, border, glow, opacity, blur)", "seiza.kdl:8: unknown action `warp`", "seiza.kdl:9: `Hyper+x` is not a key combo", "seiza.kdl:10: `goto` takes 1 value(s), got 0", "seiza.kdl:13: unknown section `forecast`"] {
             assert!(all.contains(want), "missing {want:?} in:\n{all}");
         }
         assert_eq!(c.errors.len(), 7, "{all}");
