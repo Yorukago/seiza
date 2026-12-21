@@ -1,5 +1,6 @@
 #!/bin/sh
 # seiza-shot [area|screen|window]: grim (+ slurp) -> ~/Pictures/Screenshots, also on the clipboard.
+# seiza-shot text: select a region, the text in it goes to the clipboard (tesseract).
 # seiza-shot record [area|screen]: wf-recorder -> ~/Videos/Recordings; run it again to stop.
 if [ "$1" = record ]; then
 	pidf="${XDG_RUNTIME_DIR:-/tmp}/seiza-record.pid"
@@ -24,6 +25,15 @@ if [ "$1" = record ]; then
 	notify-send "Recording saved" "$v" 2>/dev/null
 	exit 0
 fi
+if [ "$1" = text ]; then
+	g=$(slurp) || exit 0
+	# twice the size reads small screen text much better
+	t=$(grim -s 2 -g "$g" - | tesseract - - 2>/dev/null) || { notify-send "Text from screen failed" "is tesseract installed?"; exit 1; }
+	[ -n "$t" ] || { notify-send "No text found"; exit 0; }
+	printf '%s' "$t" | wl-copy
+	notify-send "Text copied" "$t" 2>/dev/null
+	exit 0
+fi
 dir="${XDG_PICTURE_DIR:-$HOME/Pictures}/Screenshots"
 mkdir -p "$dir"
 f="$dir/seiza-$(date +%Y%m%d-%H%M%S).png"
@@ -31,7 +41,7 @@ case "${1:-area}" in
 area) g=$(slurp) || exit 0; grim -g "$g" "$f" ;;
 screen) grim "$f" ;;
 window) seiza window-rects >/dev/null && g=$(slurp -r < "${XDG_RUNTIME_DIR:-/tmp}/seiza-rects") || exit 0; grim -g "$g" "$f" ;; # click a window
-*) echo "usage: seiza-shot [area|screen|window]" >&2; exit 2 ;;
+*) echo "usage: seiza-shot [area|screen|window|text]" >&2; exit 2 ;;
 esac || exit 1
 wl-copy < "$f"
 notify-send -i "$f" "Screenshot saved" "$f" 2>/dev/null

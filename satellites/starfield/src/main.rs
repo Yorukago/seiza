@@ -161,6 +161,18 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// Where the moon is in its cycle: 0 new, 0.5 full. From the mean month, so within half a day or so.
+fn moon_phase(unix: u64) -> f64 {
+    const NEW_MOON: f64 = 947_182_440.0; // 2000-01-06 18:14 UTC
+    ((unix as f64 - NEW_MOON) / 86_400.0 / 29.530_588_853).rem_euclid(1.0)
+}
+
+/// Whether the point (dx, dy) of a moon of radius 1 is sunlit, as seen from the northern hemisphere.
+fn moon_lit(dx: f32, dy: f32, phase: f64) -> bool {
+    let edge = (1.0 - dy * dy).max(0.0).sqrt() * (std::f64::consts::TAU * phase).cos() as f32;
+    if phase < 0.5 { dx > edge } else { dx < -edge }
+}
+
 /// How far past the screen the nebula is painted, in pixels.
 const NEBULA_MARGIN: usize = 256;
 
@@ -227,9 +239,10 @@ struct Starfield {
     shooters: Vec<Shooter>,
     next_shot: f32,
     rng: u64,
-    shooting: bool, // `shooting`, `labels`, `threads` in ~/.config/seiza/sky: each on unless switched off
+    shooting: bool, // `shooting`, `labels`, `threads`, `moon` in ~/.config/seiza/sky: each on unless switched off
     labels: bool,
     threads: bool,
+    moon: bool,
     nebula_gain: f32, // SEIZA_STARFIELD_NEBULA or `nebula=` in ~/.config/seiza/sky: default 0.4; 1 = full colour, 0 = black sky
     bg: Vec<u32>,
     spent: Duration, // SEIZA_STARFIELD_TIMING: time spent drawing, over `frames` frames
@@ -404,6 +417,31 @@ impl Starfield {
         self.frame = cv.px;
     }
 
+    /// Tonight's moon, fixed near the top right. It covers the stars behind it.
+    fn draw_moon(&mut self) {
+        let (w, h) = (self.width as usize, self.height as usize);
+        let phase = moon_phase(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()));
+        let (cx, cy, r) = (w as f32 * 0.82, h as f32 * 0.18, h as f32 * 0.035);
+        let lit = (1.0 - (std::f64::consts::TAU * phase).cos() as f32) / 2.0;
+        glow(&mut self.frame, w, h, cx, cy, r * 1.6, [0.9, 0.9, 1.0], 0.25 * lit, false);
+        for py in (cy - r) as usize..=((cy + r) as usize).min(h.saturating_sub(1)) {
+            for px in (cx - r) as usize..=((cx + r) as usize).min(w.saturating_sub(1)) {
+                let (dx, dy) = ((px as f32 + 0.5 - cx) / r, (py as f32 + 0.5 - cy) / r);
+                let cover = ((1.0 - (dx * dx + dy * dy).sqrt()) * r).clamp(0.0, 1.0); // a soft rim
+                if cover == 0.0 {
+                    continue;
+                }
+                // four samples, so the shadow's edge is not jagged; the dark side keeps a little earthshine
+                let q = 0.25 / r;
+                let sun = [(-q, -q), (q, -q), (-q, q), (q, q)].iter().filter(|(ox, oy)| moon_lit(dx + ox, dy + oy, phase)).count() as f32 / 4.0;
+                let c: [f32; 3] = std::array::from_fn(|i| [0.13, 0.13, 0.19][i] * (1.0 - sun) + [0.93, 0.91, 0.84][i] * sun);
+                let under = self.frame[py * w + px];
+                let mix = |shift: u32, v: f32| (((under >> shift) & 0xFF) as f32 * (1.0 - cover) + v * 255.0 * cover) as u32;
+                self.frame[py * w + px] = 0xFF00_0000 | mix(16, c[0]) << 16 | mix(8, c[1]) << 8 | mix(0, c[2]);
+            }
+        }
+    }
+
     fn shooting_stars(&mut self, dt: f32) {
         if !self.shooting || self.saving {
             self.shooters.clear();
@@ -488,6 +526,9 @@ impl Starfield {
         let t = self.start.elapsed().as_secs_f32();
         if !still {
             self.stars(wcx, wcy, t);
+            if self.moon {
+                self.draw_moon();
+            }
         }
         if !still || self.overview {
             self.seiza_stars(if still { 0.0 } else { t });
@@ -629,6 +670,7 @@ fn main() {
         shooting: seiza_common::config::flag("sky", "shooting", true),
         labels: seiza_common::config::flag("sky", "labels", true),
         threads: seiza_common::config::flag("sky", "threads", true),
+        moon: seiza_common::config::flag("sky", "moon", true),
         nebula_gain: std::env::var("SEIZA_STARFIELD_NEBULA").ok().or_else(|| seiza_common::config::get("sky", "nebula")).and_then(|v| v.parse().ok()).unwrap_or(0.4),
         bg: Vec::new(),
         spent: Duration::ZERO,
@@ -707,6 +749,14 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_moon_follows_the_calendar() {
+        assert!((moon_phase(1_798_075_680) - 0.5).abs() < 0.03, "full moon of 2026-12-24");
+        assert!(moon_lit(0.0, 0.0, 0.5) && moon_lit(-0.9, 0.0, 0.5) && moon_lit(0.9, 0.0, 0.5));
+        assert!(!moon_lit(0.9, 0.0, 0.01) || !moon_lit(0.0, 0.0, 0.01), "new is dark");
+        assert!(moon_lit(0.5, 0.0, 0.25) && !moon_lit(-0.5, 0.0, 0.25), "first quarter: right half");
+    }
 
     #[test]
     fn slows_only_an_idle_sky_on_battery() {

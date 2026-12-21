@@ -124,6 +124,7 @@ pub const OPTS: &[Opt] = &[
     o("sky", "nebula", Num(0.0, 1.0), "0.4", "how much painted cloud the night shows"),
     o("sky", "shooting", Flag, "on", "shooting stars, now and then"),
     o("sky", "labels", Flag, "on", "star names in the overview"),
+    o("sky", "moon", Flag, "on", "tonight's moon, top right"),
     o("sky", "threads", Flag, "on", "the lines joining stars in the overview"),
     o("motion", "pan_secs", Num(0.05, 3.0), "0.35", "seconds a pan between altitudes takes"),
     o("motion", "easing", Pick(&["drift", "glide", "float", "calm", "bounce"]), "drift", "how a pan settles"),

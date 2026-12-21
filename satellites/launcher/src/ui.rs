@@ -21,6 +21,7 @@ pub enum Kind {
     Command,
     Web,
     Answer, // a sum, a conversion or an emoji: Enter copies it
+    Remind,
 }
 
 pub struct Item {
@@ -150,6 +151,12 @@ impl Ui {
             }
         } else if let Some(a) = crate::calc::answer(q) {
             self.items.push(Item { kind: Kind::Answer, label: a.clone(), line: copy(&a), pos: 0 });
+        } else if let Some((n, unit, what)) = crate::calc::reminder(q) {
+            // a systemd user timer outlives the launcher. shortcut: it does not survive a reboot
+            let word = match unit { 's' => "sec", 'm' => "min", _ => "h" };
+            let quoted = what.replace('\'', "'\\''");
+            let line = format!("systemd-run --user --collect --quiet --expand-environment=no --on-active={n}{word} --timer-property=AccuracySec=1s notify-send -a seiza -u critical -- Reminder '{quoted}'");
+            self.items.push(Item { kind: Kind::Remind, label: format!("in {n} {word}: {what}"), line, pos: 0 });
         }
     }
 
@@ -350,7 +357,7 @@ impl Ui {
             match kind {
                 Kind::App(_) => cv.sparkle(px + 34.0, cy, 8.0, rgba(p.star, 1.0)),
                 Kind::Command => cv.crescent(px + 34.0, cy, 9.0, rgba(p.text, 0.9)),
-                Kind::Answer => {
+                Kind::Answer | Kind::Remind => {
                     cv.round_rect(px + 26.0, cy - 6.0, 16.0, 3.0, 1.5, rgba(p.star, 1.0));
                     cv.round_rect(px + 26.0, cy + 3.0, 16.0, 3.0, 1.5, rgba(p.star, 1.0));
                 }
@@ -368,12 +375,12 @@ impl Ui {
                 }
                 _ => {
                     let s = fit(&mut self.t17, &label, max);
-                    self.put(cv, px + 66.0, cy - 11.0, match kind { Kind::Web => "web search", Kind::Answer => "answer, enter copies it", _ => "command" }, false, dim);
+                    self.put(cv, px + 66.0, cy - 11.0, match kind { Kind::Web => "web search", Kind::Answer => "answer, enter copies it", Kind::Remind => "reminder", _ => "command" }, false, dim);
                     self.put(cv, px + 66.0, cy + 8.0, &s, true, text);
                 }
             }
             if sel {
-                let hint = if kind == Kind::Answer { "copy  enter" } else { "open  enter" };
+                let hint = match kind { Kind::Answer => "copy  enter", Kind::Remind => "set  enter", _ => "open  enter" };
                 let tw = self.t13.width(hint);
                 self.put(cv, px + pw - 22.0 - tw, cy, hint, false, dim);
             }

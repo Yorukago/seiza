@@ -94,6 +94,7 @@ pub fn pages() -> Vec<Page> {
                 row("sky/nebula", "painted sky", "how much cloud the night shows", Ctl::Slider(0.0, 1.0, 0.05), "0.4"),
                 tog("sky/shooting", "shooting stars", "now and then", "1"),
                 tog("sky/labels", "star names", "in the overview", "1"),
+                tog("sky/moon", "moon", "tonight's real phase", "1"),
                 tog("sky/threads", "threads", "the lines joining stars in the overview", "1"),
             ]),
         ]},
