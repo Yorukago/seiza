@@ -204,6 +204,70 @@ fn watch_rain() -> Arc<AtomicBool> {
     raining
 }
 
+/// The colour laid over the night sky at one moment: at the top and bottom edge, how much of it, and how bright the stars stay.
+#[derive(Clone, Copy, Debug)]
+struct Daylight {
+    top: [f32; 3],
+    low: [f32; 3],
+    top_a: f32,
+    low_a: f32,
+    stars: f32,
+}
+
+const fn light(top: [f32; 3], low: [f32; 3], top_a: f32, low_a: f32, stars: f32) -> Daylight {
+    Daylight { top, low, top_a, low_a, stars }
+}
+
+const NIGHT: Daylight = light([0.0; 3], [0.0; 3], 0.0, 0.0, 1.0);
+const DAWN: Daylight = light([0.30, 0.28, 0.48], [0.95, 0.60, 0.55], 0.30, 0.65, 0.6);
+// dusky on purpose: the bar, widgets and labels are pale and need a dark sky behind them
+const DAY: Daylight = light([0.20, 0.34, 0.55], [0.45, 0.60, 0.75], 0.60, 0.60, 0.35);
+const SUNSET: Daylight = light([0.30, 0.18, 0.40], [0.95, 0.48, 0.25], 0.30, 0.70, 0.6);
+
+/// The sky at `hour` (0..24): it fades between these moments, so no change is ever seen happening.
+fn daylight(hour: f32) -> Daylight {
+    const DAY_PLAN: [(f32, Daylight); 8] = [(0.0, NIGHT), (6.5, NIGHT), (8.0, DAWN), (10.0, DAY), (16.0, DAY), (17.5, SUNSET), (19.5, NIGHT), (24.0, NIGHT)];
+    let i = DAY_PLAN.windows(2).position(|w| hour < w[1].0).unwrap_or(DAY_PLAN.len() - 2);
+    let ((h0, a), (h1, b)) = (DAY_PLAN[i], DAY_PLAN[i + 1]);
+    let k = ((hour - h0) / (h1 - h0)).clamp(0.0, 1.0);
+    let f = |x: f32, y: f32| x + (y - x) * k;
+    // a colour with no amount must not drag its neighbour towards black
+    let colour = |x: [f32; 3], xa: f32, y: [f32; 3], ya: f32| {
+        let (x, y) = (if xa == 0.0 { y } else { x }, if ya == 0.0 { x } else { y });
+        std::array::from_fn(|i| f(x[i], y[i]))
+    };
+    light(colour(a.top, a.top_a, b.top, b.top_a), colour(a.low, a.low_a, b.low, b.low_a), f(a.top_a, b.top_a), f(a.low_a, b.low_a), f(a.stars, b.stars))
+}
+
+/// `sky { daylight }`: a fixed phase to look at, or None to follow the clock.
+fn fixed_hour(mode: &str) -> Option<f32> {
+    match mode {
+        "off" => Some(0.0),
+        "dawn" => Some(8.0),
+        "day" => Some(12.0),
+        "sunset" => Some(17.5),
+        "night" => Some(23.0),
+        _ => None,
+    }
+}
+
+/// Lay the light over the frame, row by row from the top edge to the bottom one.
+fn tint(frame: &mut [u32], w: usize, h: usize, d: Daylight) {
+    if d.top_a == 0.0 && d.low_a == 0.0 {
+        return;
+    }
+    for (y, row) in frame.chunks_exact_mut(w).take(h).enumerate() {
+        let k = y as f32 / h as f32;
+        let k = k * k; // the warm colours stay low, near the horizon
+        let a = ((d.top_a + (d.low_a - d.top_a) * k) * 256.0) as u32;
+        let c: [u32; 3] = std::array::from_fn(|i| ((d.top[i] + (d.low[i] - d.top[i]) * k) * 255.0) as u32 * a);
+        for px in row {
+            let mix = |shift: u32, c: u32| (((*px >> shift) & 0xFF) * (256 - a) + c) >> 8;
+            *px = 0xFF00_0000 | mix(16, c[0]) << 16 | mix(8, c[1]) << 8 | mix(0, c[2]);
+        }
+    }
+}
+
 /// How far past the screen the nebula is painted, in pixels.
 const NEBULA_MARGIN: usize = 256;
 
@@ -273,6 +337,8 @@ struct Starfield {
     shooting: bool, // `shooting`, `labels`, `threads`, `moon` in ~/.config/seiza/sky: each on unless switched off
     labels: bool,
     threads: bool,
+    hour: Option<f32>, // a fixed time of day to draw, from `daylight`; None follows the clock
+    star_light: f32,
     raining: Arc<AtomicBool>,
     moon: bool,
     nebula_gain: f32, // SEIZA_STARFIELD_NEBULA or `nebula=` in ~/.config/seiza/sky: default 0.4; 1 = full colour, 0 = black sky
@@ -374,7 +440,7 @@ impl Starfield {
                         let size = radius * (0.6 + unit(hv, 40) * 0.9);
                         let tw = 0.65 + 0.35 * (t * (0.8 + unit(hv, 48) * 2.2) + unit(hv, 56) * std::f32::consts::TAU).sin();
                         let big = unit(hv, 24) > 0.88;
-                        glow(&mut self.frame, w, h, x, y, size * if big { 1.3 } else { 1.0 }, color, bright * tw, big && li > 0);
+                        glow(&mut self.frame, w, h, x, y, size * if big { 1.3 } else { 1.0 }, color, bright * tw * self.star_light, big && li > 0);
                     }
                 }
             }
@@ -575,6 +641,13 @@ impl Starfield {
         }
         let t = self.start.elapsed().as_secs_f32();
         if !still {
+            let hour = self.hour.unwrap_or_else(|| {
+                let now = |f| seiza_common::local_time(f).parse().unwrap_or(0.0f32);
+                now(c"%H") + now(c"%M") / 60.0
+            });
+            let light = daylight(hour);
+            tint(&mut self.frame, w, h, light);
+            self.star_light = light.stars;
             self.stars(wcx, wcy, t);
             if self.moon {
                 self.draw_moon();
@@ -723,6 +796,8 @@ fn main() {
         shooting: seiza_common::config::flag("sky", "shooting", true),
         labels: seiza_common::config::flag("sky", "labels", true),
         threads: seiza_common::config::flag("sky", "threads", true),
+        hour: fixed_hour(&seiza_common::config::get("sky", "daylight").unwrap_or_default()),
+        star_light: 1.0,
         raining: watch_rain(),
         moon: seiza_common::config::flag("sky", "moon", true),
         nebula_gain: std::env::var("SEIZA_STARFIELD_NEBULA").ok().or_else(|| seiza_common::config::get("sky", "nebula")).and_then(|v| v.parse().ok()).unwrap_or(0.4),
@@ -820,6 +895,22 @@ mod tests {
         for no in ["Sunny", "Partly cloudy", "Light snow showers", "Light sleet", "Fog"] {
             assert!(!is_rain(no), "{no}");
         }
+    }
+
+    #[test]
+    fn the_sky_follows_the_clock() {
+        for h in [0.0, 3.0, 6.5, 19.5, 23.9] {
+            let d = daylight(h);
+            assert!(d.top_a == 0.0 && d.low_a == 0.0 && d.stars == 1.0, "night at {h}");
+        }
+        assert!(daylight(12.0).stars < 0.5);
+        assert!(daylight(17.5).low[0] > daylight(17.5).low[2], "sunset is warm");
+        let half = daylight(7.25); // half way into dawn: its own colour, only fainter
+        assert_eq!(half.low, DAWN.low);
+        assert!(half.low_a > 0.0 && half.low_a < DAWN.low_a);
+        let mut px = vec![0xFF00_0000u32; 4];
+        tint(&mut px, 2, 2, NIGHT);
+        assert_eq!(px, vec![0xFF00_0000; 4]);
     }
 
     #[test]
