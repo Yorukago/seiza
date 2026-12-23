@@ -220,10 +220,10 @@ void frame_colors_load(struct tinywl_server *server) {
 	for (int i = 0; i < 3; i++) {
 		BORDER_FOCUSED[i] = p.star[i];
 		BORDER_IDLE[i] = p.sky[i] + (p.star[i] - p.sky[i]) * 0.3f;
-		GLOW_FOCUSED[i] = p.star[i] * 0.30f;
+		GLOW_FOCUSED[i] = p.star[i];
 	}
 	BORDER_FOCUSED[3] = BORDER_IDLE[3] = 1.0f;
-	GLOW_FOCUSED[3] = 0.30f;
+	GLOW_FOCUSED[3] = 0.45f;
 
 	frame_defaults(&FRAME);
 	snprintf(path, sizeof(path), "%s/frame", server->cfg_dir);
@@ -238,10 +238,10 @@ void frame_colors_load(struct tinywl_server *server) {
 	if (kdl) {
 		frame_parse(kdl, &FRAME);
 	}
-	/* the bloom: off, or the star color at 0.3 (soft) or about twice that (bright), premultiplied */
-	float strength = FRAME.glow == GLOW_OFF ? 0.0f : FRAME.glow == GLOW_BRIGHT ? 0.55f : 0.30f;
+	/* the bloom: off, or the star color, soft or bright; half of the strength shows at the frame's edge */
+	float strength = FRAME.glow == GLOW_OFF ? 0.0f : FRAME.glow == GLOW_BRIGHT ? 0.70f : 0.45f;
 	for (int i = 0; i < 3; i++) {
-		GLOW_FOCUSED[i] = p.star[i] * strength;
+		GLOW_FOCUSED[i] = p.star[i]; /* not premultiplied: scenefx's shadow blend applies the alpha */
 	}
 	GLOW_FOCUSED[3] = strength;
 	/* the glass: how many passes and how wide each one reaches */

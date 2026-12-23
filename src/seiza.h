@@ -597,7 +597,7 @@ bool ghost_step(struct tinywl_server *server);
 
 
 
-#define GLOW_SIGMA 18
+#define GLOW_REACH 36 /* how far the glow fades out past the frame */
 
 #define OPEN_POPIN 0.2 /* Hyprland's `popin 80%`: a window opens at 80% size and grows to 100% along its fade */
 

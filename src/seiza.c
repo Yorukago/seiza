@@ -115,11 +115,13 @@ void frame_fit(struct wlr_scene_rect *border, struct wlr_scene_shadow *glow, con
 	float bc[4], gc[4]; /* colours are premultiplied, so alpha scales every channel */
 	for (int i = 0; i < 4; i++) {
 		bc[i] = (focused ? BORDER_FOCUSED : BORDER_IDLE)[i] * a;
-		gc[i] = (focused ? GLOW_FOCUSED : GLOW_IDLE)[i] * a;
+		gc[i] = (focused ? GLOW_FOCUSED : GLOW_IDLE)[i] * (i == 3 ? a : 1.0f); /* the shadow wants straight alpha */
 	}
 	wlr_scene_rect_set_color(border, bc);
 	wlr_scene_node_set_position(&border->node, br.x, br.y);
-	int bloom = 2 * GLOW_SIGMA;
+	/* scenefx starts the fade one sigma inside the node, so sigma == bloom puts it on the frame's edge */
+	int bloom = GLOW_REACH;
+	wlr_scene_shadow_set_blur_sigma(glow, bloom);
 	wlr_scene_shadow_set_size(glow, gw + 2 * t + 2 * bloom, gh + 2 * t + 2 * bloom);
 	wlr_scene_shadow_set_corner_radius(glow, r + t);
 	wlr_scene_shadow_set_color(glow, gc);
@@ -429,7 +431,7 @@ void layout_toplevel(struct tinywl_toplevel *tl) {
 	bool shown = surface && surface->mapped && !tl->home->overview;
 	struct wlr_box geo = tl_geometry(tl); /* the smaller window keeps its centre */
 	int px = offx + lround(tl->wx * z + (z - pz) * geo.width / 2), py = offy + lround(tl->wy * z + (z - pz) * geo.height / 2);
-	py -= lround(drop * (py - ob.y + geo.height * pz + BORDER_W + 2 * GLOW_SIGMA));
+	py -= lround(drop * (py - ob.y + geo.height * pz + BORDER_W + GLOW_REACH));
 	/* Where the window's geometry is in the layout, and how much of it is on its home output. */
 	struct cbox win = {px, py, lround(geo.width * pz), lround(geo.height * pz)}, home_box = {ob.x, ob.y, ob.width, ob.height}, vis;
 	bool inside = cbox_clip(&win, &home_box, &vis);
@@ -444,7 +446,7 @@ void layout_toplevel(struct tinywl_toplevel *tl) {
 		inside = cx1 > cx0 && cy1 > cy0;
 		crop = (struct wlr_box){geo.x + cx0, geo.y + cy0, cx1 - cx0, cy1 - cy0};
 	}
-	int bloom = BORDER_W + 2 * GLOW_SIGMA; /* the glow reaches this far past the window */
+	int bloom = BORDER_W + GLOW_REACH; /* the glow reaches this far past the window */
 	struct cbox glow_box = {win.x - bloom, win.y - bloom, win.w + 2 * bloom, win.h + 2 * bloom};
 	bool near_other = hits_other_output(tl->home, &glow_box);
 	/* shortcut: an X11 window cannot be cropped, so it goes while any of it would show on another monitor; upgrade if X11 programs need to straddle the seam. */

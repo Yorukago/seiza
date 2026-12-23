@@ -238,7 +238,7 @@ void xdg_toplevel_request_fullscreen(
 /* What every new window gets, whichever kind: a frame, a star to live in, and a place in it. */
 void toplevel_init_common(struct tinywl_server *server, struct tinywl_toplevel *toplevel) {
 	toplevel->border = wlr_scene_rect_create(toplevel->scene_tree, 0, 0, BORDER_IDLE);
-	toplevel->glow = wlr_scene_shadow_create(toplevel->scene_tree, 0, 0, WIN_RADIUS, GLOW_SIGMA, GLOW_IDLE);
+	toplevel->glow = wlr_scene_shadow_create(toplevel->scene_tree, 0, 0, WIN_RADIUS, GLOW_REACH, GLOW_IDLE);
 	toplevel->blur = wlr_scene_blur_create(toplevel->scene_tree, 0, 0);
 	wlr_scene_node_lower_to_bottom(&toplevel->blur->node);
 	wlr_scene_node_lower_to_bottom(&toplevel->border->node);

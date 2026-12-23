@@ -101,7 +101,7 @@ void ghost_start(struct tinywl_toplevel *tl) {
 	}
 	struct ghost *g = calloc(1, sizeof(*g));
 	g->tree = wlr_scene_tree_create(tl->server->canvas);
-	g->glow = wlr_scene_shadow_create(g->tree, 0, 0, WIN_RADIUS, GLOW_SIGMA, GLOW_IDLE);
+	g->glow = wlr_scene_shadow_create(g->tree, 0, 0, WIN_RADIUS, GLOW_REACH, GLOW_IDLE);
 	g->border = wlr_scene_rect_create(g->tree, 0, 0, BORDER_IDLE);
 	g->buf = wlr_scene_buffer_create(g->tree, a.sb->buffer); /* locks the buffer: it outlives the client's */
 	wlr_scene_buffer_set_source_box(g->buf, &a.sb->src_box);
