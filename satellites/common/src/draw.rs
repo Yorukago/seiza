@@ -27,11 +27,12 @@ pub fn load_font() -> Font {
     (*shared_font()).clone()
 }
 
-/// First usable font: the one named by `look { font }` (Maple Mono NF unless set), else the system sans,
-/// else a few well-known paths.
+/// First usable font: the one named by `look { font }`, else Maple Mono NF, else JetBrains Mono, else the
+/// system sans, else a few well-known paths.
 fn parse_font() -> Font {
-    let family = config::get("look", "font").unwrap_or_else(|| "Maple Mono NF".into());
-    let from_fc = font_file(&family).or_else(|| {
+    let chosen = config::get("look", "font");
+    let families = chosen.as_deref().into_iter().chain(["Maple Mono NF", "JetBrainsMono Nerd Font", "JetBrains Mono"]);
+    let from_fc = families.filter_map(font_file).next().or_else(|| {
         let o = std::process::Command::new("fc-match").args(["-f", "%{file}", "sans"]).output().ok()?;
         String::from_utf8(o.stdout).ok()
     });

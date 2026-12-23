@@ -45,7 +45,12 @@ check wf-recorder   "screen recording"                   wf-recorder
 check magick        "picture thumbnails, cover art"      imagemagick
 check wallust       "colors from a picture"              "wallust (or cargo install wallust)"
 check checkupdates  "updates card"                       pacman-contrib
-font "Maple Mono NF"         "the look of every part of seiza" "maplemono-nf, from the AUR"
+# JetBrains Mono stands in for Maple, so only having neither is a problem.
+if fc-list "Maple Mono NF" | grep -q .; then
+	font "Maple Mono NF"       "" ""
+else
+	font "JetBrainsMono Nerd Font" "the look of every part of seiza (or maplemono-nf, from the AUR)" ttf-jetbrains-mono-nerd
+fi
 font ":lang=ja"              "japanese text"                  noto-fonts-cjk
 font "Noto Color Emoji"      "emoji"                          noto-fonts-emoji
 
