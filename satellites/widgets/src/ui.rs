@@ -1,6 +1,7 @@
 //! The widgets' state and drawing: a clock with the moon's phase, a calendar and
 //! the machine's pulse, as cards in a row. No Wayland here, so `--dump` can render it.
 
+pub use seiza_common::{moon_age, moon_name};
 use crate::pomo::{Phase, Pomo};
 use crate::feeds::{Updates, Weather};
 use std::collections::HashMap;
@@ -240,26 +241,6 @@ pub fn month_grid(year: i32, month: u32, first_wday_monday0: usize) -> Vec<[u32;
         col += 1;
     }
     rows
-}
-
-/// The moon's age in days (0 = new), from the mean synodic month.
-pub fn moon_age(unix_secs: f64) -> f64 {
-    const PERIOD: f64 = 29.530588853;
-    const NEW_MOON_2000: f64 = 947_182_440.0; // 2000-01-06 18:14 UTC
-    ((unix_secs - NEW_MOON_2000) / 86_400.0).rem_euclid(PERIOD)
-}
-
-fn moon_name(age: f64) -> &'static str {
-    match age {
-        a if !(1.5..28.0).contains(&a) => "new moon",
-        a if a < 6.5 => "waxing crescent",
-        a if a < 8.5 => "first quarter",
-        a if a < 13.5 => "waxing gibbous",
-        a if a < 16.0 => "full moon",
-        a if a < 21.0 => "waning gibbous",
-        a if a < 23.0 => "last quarter",
-        _ => "waning crescent",
-    }
 }
 
 fn now_parts() -> (i32, u32, u32, usize, f64) {

@@ -332,6 +332,26 @@ impl Canvas {
     }
 }
 
+/// The season's colour washed over an opaque sky: faint up top, warmer toward the horizon.
+pub fn wash(px: &mut [u32], w: usize, season: crate::Season) {
+    use crate::Season::*;
+    let (colour, top, low) = match season {
+        Spring => ([190, 130, 190], 0.07, 0.20),
+        Summer => ([240, 120, 130], 0.06, 0.24),
+        Autumn => ([190, 95, 40], 0.08, 0.21),
+        Winter => ([90, 150, 225], 0.08, 0.13),
+    };
+    let h = px.len() / w.max(1);
+    for (y, row) in px.chunks_exact_mut(w.max(1)).enumerate() {
+        let k = y as f32 / h as f32;
+        let a = ((top + (low - top) * k * k) * 256.0) as u32;
+        for p in row {
+            let mix = |shift: u32, c: u32| (((*p >> shift) & 0xFF) * (256 - a) + c * a) >> 8;
+            *p = 0xFF00_0000 | mix(16, colour[0]) << 16 | mix(8, colour[1]) << 8 | mix(0, colour[2]);
+        }
+    }
+}
+
 /// Draw `src` onto `dst` scaled by `s` about `c`, shifted down by `dy`, at opacity `a`.
 /// `area` limits the work to the box the scaled content can reach (x, y, w, h in dst).
 pub fn composite(dst: &mut Canvas, src: &Canvas, c: (f32, f32), s: f32, dy: f32, a: f32, area: Option<(f32, f32, f32, f32)>) {

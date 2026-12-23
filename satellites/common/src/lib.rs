@@ -124,6 +124,92 @@ pub fn clock_fmt() -> &'static std::ffi::CStr {
     if *TWELVE.get_or_init(|| config::get("look", "clock").as_deref() == Some("12")) { c"%I:%M %p" } else { c"%H:%M" }
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Season {
+    Spring,
+    Summer,
+    Autumn,
+    Winter,
+}
+
+/// What the lock screen moon wears.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Outfit {
+    Flowers,
+    Shades,
+    Scarf,
+    Witch,
+    Santa,
+}
+
+/// The season the sky is dressed for and the moon's outfit, from `sky { season; hemisphere }` and today's date.
+/// None when seasons are switched off.
+pub fn season() -> Option<(Season, Outfit)> {
+    let get = |key| config::get("sky", key).unwrap_or_default();
+    dress(&get("season"), get("hemisphere") == "south", &local_time(c"%m%d"))
+}
+
+fn dress(setting: &str, south: bool, month_day: &str) -> Option<(Season, Outfit)> {
+    use Season::*;
+    let month: usize = month_day.get(..2)?.parse().ok()?;
+    let season = match setting {
+        "off" => return None,
+        "spring" => Spring,
+        "summer" => Summer,
+        "autumn" => Autumn,
+        "winter" => Winter,
+        _ => [Winter, Spring, Summer, Autumn][(month + if south { 6 } else { 0 }) % 12 / 3],
+    };
+    let holidays = month == 12 || ("0101"..="0106").contains(&month_day);
+    let outfit = match season {
+        _ if holidays && !matches!(setting, "spring" | "summer" | "autumn" | "winter") => Outfit::Santa, // Christmas is in December on both halves
+        Spring => Outfit::Flowers,
+        Summer => Outfit::Shades,
+        Autumn if ("1018"..="1031").contains(&month_day) => Outfit::Witch,
+        Autumn => Outfit::Scarf,
+        Winter => Outfit::Santa,
+    };
+    Some((season, outfit))
+}
+
+#[cfg(test)]
+mod season_tests {
+    use super::{dress, Outfit::*, Season::*};
+
+    #[test]
+    fn seasons_follow_the_calendar_and_the_hemisphere() {
+        assert_eq!(dress("auto", false, "0321"), Some((Spring, Flowers)));
+        assert_eq!(dress("", false, "0701"), Some((Summer, Shades)));
+        assert_eq!(dress("auto", false, "1001"), Some((Autumn, Scarf)));
+        assert_eq!(dress("auto", false, "1031"), Some((Autumn, Witch)));
+        assert_eq!(dress("auto", false, "0106"), Some((Winter, Santa)));
+        assert_eq!(dress("auto", true, "0701"), Some((Winter, Santa)));
+        assert_eq!(dress("auto", true, "1225"), Some((Summer, Santa)));
+        assert_eq!(dress("spring", false, "1225"), Some((Spring, Flowers)));
+        assert_eq!(dress("off", false, "1225"), None);
+    }
+}
+
+/// The moon's age in days (0 = new), from the mean synodic month.
+pub fn moon_age(unix_secs: f64) -> f64 {
+    const PERIOD: f64 = 29.530588853;
+    const NEW_MOON_2000: f64 = 947_182_440.0; // 2000-01-06 18:14 UTC
+    ((unix_secs - NEW_MOON_2000) / 86_400.0).rem_euclid(PERIOD)
+}
+
+pub fn moon_name(age: f64) -> &'static str {
+    match age {
+        a if !(1.5..28.0).contains(&a) => "new moon",
+        a if a < 6.5 => "waxing crescent",
+        a if a < 8.5 => "first quarter",
+        a if a < 13.5 => "waxing gibbous",
+        a if a < 16.0 => "full moon",
+        a if a < 21.0 => "waning gibbous",
+        a if a < 23.0 => "last quarter",
+        _ => "waning crescent",
+    }
+}
+
 /// A local-time string, `fmt` being strftime's.
 pub fn local_time(fmt: &std::ffi::CStr) -> String {
     unsafe {

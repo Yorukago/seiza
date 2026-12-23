@@ -19,6 +19,7 @@ void lock_new_surface(struct wl_listener *listener, void *data) {
 	wlr_scene_node_set_position(&ss->buffer->node, b.x, b.y);
 	wlr_session_lock_surface_v1_configure(ls, b.width, b.height);
 	lock_focus(server, ls->surface);
+	wlr_cursor_set_xcursor(server->cursor, server->cursor_mgr, "default"); /* not whatever the window under it left */
 }
 
 void lock_unlock(struct wl_listener *listener, void *data) {

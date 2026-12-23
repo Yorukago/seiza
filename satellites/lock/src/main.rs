@@ -4,7 +4,7 @@
 //!
 //! The password service is /etc/pam.d/seiza if you have made one
 //! (`auth include login` is enough), else `login`.
-//! `seiza-lock --dump out.ppm [typed] [ms]` draws the frame `ms` after you typed that many characters, to a file instead.
+//! `seiza-lock --dump out.ppm [typed] [ms] [pokes]` draws the frame `ms` after you typed that many characters, to a file instead.
 mod ui;
 
 use std::{
@@ -20,13 +20,14 @@ use smithay_client_toolkit::{
     output::{OutputHandler, OutputState},
     reexports::client::{
         globals::registry_queue_init,
-        protocol::{wl_callback, wl_keyboard, wl_output, wl_seat, wl_shm, wl_surface},
+        protocol::{wl_callback, wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface},
         Connection, Dispatch, QueueHandle,
     },
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
     seat::{
         keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
+        pointer::{PointerEvent, PointerEventKind, PointerHandler},
         Capability, SeatHandler, SeatState,
     },
     session_lock::{SessionLock, SessionLockHandler, SessionLockState, SessionLockSurface, SessionLockSurfaceConfigure},
@@ -116,6 +117,8 @@ fn wipe(s: &mut String) {
 
 // ---- the lock ----------------------------------------------------------------
 
+const BTN_LEFT: u32 = 0x110;
+
 struct Lock {
     registry_state: RegistryState,
     seat_state: SeatState,
@@ -128,6 +131,7 @@ struct Lock {
     covered: Vec<wl_output::WlOutput>, // the monitor of each entry of `surfaces`, in the same order
     surfaces: Vec<(SessionLockSurface, (u32, u32))>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
+    pointer: Option<wl_pointer::WlPointer>, // only the moon cares about clicks
     password: String,
     status: Status,
     checking: Option<Receiver<bool>>,
@@ -163,6 +167,14 @@ impl Lock {
             }
             buffer.attach_to(s.wl_surface()).expect("buffer attach");
             s.wl_surface().commit();
+        }
+    }
+
+    /// A click on one of the lock surfaces: the moon likes being poked.
+    fn poke(&mut self, surface: &wl_surface::WlSurface, x: f32, y: f32) {
+        let Some(&(_, (w, h))) = self.surfaces.iter().find(|(s, _)| s.wl_surface() == surface) else { return };
+        if self.ui.poke(x, y, w as f32, h as f32) {
+            self.draw();
         }
     }
 
@@ -288,6 +300,9 @@ impl SeatHandler for Lock {
         if cap == Capability::Keyboard && self.keyboard.is_none() {
             self.keyboard = self.seat_state.get_keyboard(qh, &seat, None).ok();
         }
+        if cap == Capability::Pointer && self.pointer.is_none() {
+            self.pointer = self.seat_state.get_pointer(qh, &seat).ok();
+        }
     }
     fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, cap: Capability) {
         if cap == Capability::Keyboard
@@ -346,6 +361,16 @@ impl Dispatch<wl_callback::WlCallback, Tick> for Lock {
     }
 }
 
+impl PointerHandler for Lock {
+    fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
+        for e in events {
+            if let PointerEventKind::Press { button: BTN_LEFT, .. } = e.kind {
+                self.poke(&e.surface, e.position.0 as f32, e.position.1 as f32);
+            }
+        }
+    }
+}
+
 delegate_registry!(Lock);
 
 impl ProvidesRegistryState for Lock {
@@ -357,8 +382,11 @@ impl ProvidesRegistryState for Lock {
 
 smithay_client_toolkit::delegate_dispatch2!(Lock);
 
-fn dump(path: &str, typed: usize, ms: u64) {
+fn dump(path: &str, typed: usize, ms: u64, pokes: u32) {
     let mut ui = Ui::new();
+    let (mx, my) = (960.0, 1080.0 * 0.27);
+    ui.force_magic(); // show the faces whatever tonight's moon is
+    (0..pokes).for_each(|_| _ = ui.poke(mx, my, 1920.0, 1080.0));
     ui.key(typed, Status::Idle); // picks up the lyrics, if a song is playing
     ui.render(1920, 1080, 0, Status::Idle);
     let mut cv = ui.render(1920, 1080, typed, Status::Idle);
@@ -374,7 +402,7 @@ fn dump(path: &str, typed: usize, ms: u64) {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--dump") {
-        return dump(args.get(1).expect("--dump needs a file"), args.get(2).and_then(|n| n.parse().ok()).unwrap_or(0), args.get(3).and_then(|n| n.parse().ok()).unwrap_or(0));
+        return dump(args.get(1).expect("--dump needs a file"), args.get(2).and_then(|n| n.parse().ok()).unwrap_or(0), args.get(3).and_then(|n| n.parse().ok()).unwrap_or(0), args.get(4).and_then(|n| n.parse().ok()).unwrap_or(0));
     }
     let conn = Connection::connect_to_env().expect("no Wayland compositor to connect to");
     let (globals, mut event_queue) = registry_queue_init(&conn).unwrap();
@@ -393,6 +421,7 @@ fn main() {
         session_lock: None,
         surfaces: vec![],
         keyboard: None,
+        pointer: None,
         password: String::new(),
         status: Status::Idle,
         checking: None,

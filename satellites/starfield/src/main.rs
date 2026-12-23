@@ -3,6 +3,7 @@
 //! Draws into a layer-shell background surface and follows the camera that
 //! `seiza subscribe` streams, so the sky drifts as you pan and spreads out as
 //! you zoom. Deeper layers move less than nearer ones.
+use seiza_common::Season;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::{
@@ -341,6 +342,7 @@ struct Starfield {
     hour: Option<f32>, // a fixed time of day to draw, from `daylight`; None follows the clock
     star_light: f32,
     raining: Arc<AtomicBool>,
+    season: Option<seiza_common::Season>,
     moon: bool,
     nebula_gain: f32, // SEIZA_STARFIELD_NEBULA or `nebula=` in ~/.config/seiza/sky: default 0.4; 1 = full colour, 0 = black sky
     bg: Vec<u32>,
@@ -519,7 +521,7 @@ impl Starfield {
     fn draw_moon(&mut self) {
         let (w, h) = (self.width as usize, self.height as usize);
         let phase = moon_phase(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()));
-        let (cx, cy, r) = (w as f32 * 0.82, h as f32 * 0.18, h as f32 * 0.035);
+        let (cx, cy, r) = (w as f32 * 0.18, h as f32 * 0.18, h as f32 * 0.035);
         let lit = (1.0 - (std::f64::consts::TAU * phase).cos() as f32) / 2.0;
         glow(&mut self.frame, w, h, cx, cy, r * 1.6, [0.9, 0.9, 1.0], 0.25 * lit, false);
         for py in (cy - r) as usize..=((cy + r) as usize).min(h.saturating_sub(1)) {
@@ -536,6 +538,87 @@ impl Starfield {
                 let under = self.frame[py * w + px];
                 let mix = |shift: u32, v: f32| (((under >> shift) & 0xFF) as f32 * (1.0 - cover) + v * 255.0 * cover) as u32;
                 self.frame[py * w + px] = 0xFF00_0000 | mix(16, c[0]) << 16 | mix(8, c[1]) << 8 | mix(0, c[2]);
+            }
+        }
+    }
+
+    /// Soft flakes drifting down, nearer ones bigger and faster. Like the rain, nothing is kept between frames.
+    fn snow(&mut self, t: f32) {
+        let (w, h) = (self.width as usize, self.height as usize);
+        for i in 0..(w * h / 9000) as u64 {
+            let hv = hash(i ^ 0x5E0F);
+            let near = unit(hv, 32);
+            let r = 1.4 + near * 2.4;
+            let y = (unit(hv, 0) * h as f32 + t * (22.0 + near * 40.0)) % (h as f32 + 2.0 * r) - r;
+            let x = (unit(hv, 16) * w as f32 + (t * (0.3 + near * 0.5) + unit(hv, 48) * 6.3).sin() * 18.0).rem_euclid(w as f32);
+            for py in (y - r).max(0.0) as usize..((y + r).ceil().max(0.0) as usize).min(h) {
+                for px in (x - r).max(0.0) as usize..((x + r).ceil() as usize).min(w) {
+                    let cover = (r - (px as f32 + 0.5 - x).hypot(py as f32 + 0.5 - y)).clamp(0.0, 1.0);
+                    add(&mut self.frame[py * w + px], [0.92, 0.95, 1.0], cover * (0.25 + near * 0.45));
+                }
+            }
+        }
+    }
+
+    /// Petals, or leaves: each sways as it falls, spins, and flips over so it thins to an edge and widens again.
+    fn tumble(&mut self, t: f32, leaves: bool) {
+        let (w, h) = (self.width as usize, self.height as usize);
+        for i in 0..(w * h / if leaves { 34_000 } else { 22_000 }) as u64 {
+            let hv = hash(i ^ 0x1EAF);
+            let near = unit(hv, 32);
+            let turn = unit(hv, 48) * 6.3;
+            let a = if leaves { 6.0 + near * 7.0 } else { 3.5 + near * 4.0 }; // half length
+            let y = (unit(hv, 0) * h as f32 + t * (28.0 + near * 40.0)) % (h as f32 + 2.0 * a) - a;
+            let sway = (t * (0.6 + near * 0.6) + turn).sin();
+            let x = (unit(hv, 16) * w as f32 + t * 14.0 + sway * (24.0 + near * 30.0)).rem_euclid(w as f32);
+            let (sin, cos) = (turn + sway * 0.9 + t * (near - 0.5)).sin_cos();
+            let flip = (t * (1.2 + near) + turn).cos().abs().max(0.2);
+            let b = a * if leaves { 0.55 } else { 0.7 } * flip; // half width
+            let colour = if leaves {
+                [[0.93, 0.50, 0.16], [0.82, 0.27, 0.16], [0.95, 0.72, 0.22]][(hv % 3) as usize]
+            } else {
+                [[1.0, 0.72, 0.82], [0.98, 0.62, 0.76], [1.0, 0.86, 0.90]][(hv % 3) as usize]
+            };
+            for py in (y - a).max(0.0) as usize..((y + a).ceil().max(0.0) as usize).min(h) {
+                for px in (x - a).max(0.0) as usize..((x + a).ceil() as usize).min(w) {
+                    let (dx, dy) = (px as f32 + 0.5 - x, py as f32 + 0.5 - y);
+                    let (u, v) = (dx * cos + dy * sin, dy * cos - dx * sin);
+                    let along = u / a;
+                    let half = if leaves {
+                        b * (1.0 - along * along) // pointed at both ends
+                    } else if along > 0.7 && v.abs() < b * (along - 0.7) * 1.6 {
+                        0.0 // the little notch in a cherry petal
+                    } else {
+                        b * (1.0 - along * along).max(0.0).sqrt()
+                    };
+                    let cover = (half - v.abs() + 0.5).clamp(0.0, 1.0) * (a - u.abs() + 0.5).clamp(0.0, 1.0);
+                    if cover > 0.0 && half > 0.0 {
+                        let vein = if leaves && v.abs() < 0.7 { 0.7 } else { 1.0 };
+                        let p = &mut self.frame[py * w + px];
+                        let k = cover * (0.55 + near * 0.4);
+                        let mix = |shift: u32, c: f32| (((*p >> shift) & 0xFF) as f32 * (1.0 - k) + c * vein * 255.0 * k) as u32;
+                        *p = 0xFF00_0000 | mix(16, colour[0]) << 16 | mix(8, colour[1]) << 8 | mix(0, colour[2]);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Fireflies drifting up from the bottom of the screen, blinking.
+    fn fireflies(&mut self, t: f32) {
+        let (w, h) = (self.width as usize, self.height as usize);
+        let band = h as f32 * 0.6;
+        for i in 0..(w * h / 18_000) as u64 {
+            let hv = hash(i ^ 0xF17E);
+            let (near, turn) = (unit(hv, 32), unit(hv, 48) * 6.3);
+            let up = (unit(hv, 0) * band + t * (6.0 + near * 14.0)) % band;
+            let x = unit(hv, 16) * w as f32 + (t * (0.4 + near * 0.3) + turn).sin() * 40.0;
+            let y = h as f32 - up + (t * 0.9 + turn).cos() * 12.0;
+            let blink = 0.25 + 0.75 * (t * (0.8 + near) + turn).sin().max(0.0).powi(2); // never quite dark
+            let a = blink * (1.0 - up / band * 0.8) * (0.6 + near * 0.4); // fading as they climb
+            if a > 0.01 {
+                glow(&mut self.frame, w, h, x, y, 3.0 + near * 3.0, [0.80, 1.0, 0.40], a * 0.8, false);
+                glow(&mut self.frame, w, h, x, y, 1.0 + near, [1.0, 1.0, 0.85], a, false);
             }
         }
     }
@@ -647,6 +730,9 @@ impl Starfield {
             });
             let light = daylight(hour);
             tint(&mut self.frame, w, h, light);
+            if let Some(season) = self.season {
+                seiza_common::draw::wash(&mut self.frame, w, season);
+            }
             self.star_light = light.stars;
             self.stars(wcx, wcy, t);
             if self.moon {
@@ -663,8 +749,17 @@ impl Starfield {
         }
         if !still {
             self.shooting_stars(dt as f32);
-            if !self.saving && self.raining.load(Ordering::Relaxed) {
-                self.rain(t);
+            if !self.saving {
+                if self.season != Some(Season::Winter) && self.raining.load(Ordering::Relaxed) {
+                    self.rain(t);
+                }
+                match self.season {
+                    Some(Season::Spring) => self.tumble(t, false),
+                    Some(Season::Summer) => self.fireflies(t),
+                    Some(Season::Autumn) => self.tumble(t, true),
+                    Some(Season::Winter) => self.snow(t),
+                    None => {}
+                }
             }
         }
         if std::env::var_os("SEIZA_STARFIELD_TIMING").is_some() { // how long a frame takes to draw, averaged over 120
@@ -799,6 +894,7 @@ fn main() {
         hour: fixed_hour(&seiza_common::config::get("sky", "daylight").unwrap_or_default()),
         star_light: 1.0,
         raining: watch_rain(),
+        season: seiza_common::season().map(|s| s.0),
         moon: seiza_common::config::flag("sky", "moon", true),
         nebula_gain: std::env::var("SEIZA_STARFIELD_NEBULA").ok().or_else(|| seiza_common::config::get("sky", "nebula")).and_then(|v| v.parse().ok()).unwrap_or(0.4),
         bg: Vec::new(),
@@ -857,6 +953,7 @@ fn main() {
             if app.battery_read.elapsed() >= BATTERY_CHECK {
                 app.battery_read = Instant::now();
                 app.saving = seiza_common::sys::on_battery();
+                app.season = seiza_common::season().map(|s| s.0); // the date moves on, and settings change
             }
             app.tick(&qh);
             let (c, t) = (app.cur, app.target);
