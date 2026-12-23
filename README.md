@@ -48,6 +48,9 @@ night sky and the stars. So I called her Seiza, after the constellations.
   constellation editor (`Super+c`) and browse them with `Super+k`.
 - **Floating windows, tiling when you want it.** New windows cascade;
   `Super+t` tiles the current star.
+- **Seasons.** Petals, fireflies, leaves or snow drift across the sky, tinted
+  to match, and the lock screen moon dresses for the occasion. On some nights she
+  has a secret.
 - **A whole desktop:** bar, launcher with clipboard history, lock screen,
   notifications, volume and brightness OSD, widgets, side panel, settings,
   help, screenshots and screen recording, session menu and polkit agent.
@@ -59,7 +62,21 @@ night sky and the stars. So I called her Seiza, after the constellations.
 
 ## Install
 
-There is no distro package yet, so Seiza is built from source.
+### Arch and Arch-based: build the package
+
+```sh
+sudo pacman -S --needed git base-devel
+git clone https://github.com/Yorukago/seiza.git
+cd seiza/packaging/arch
+makepkg -si
+```
+
+This installs `seiza-git` with its dependencies and the HueHaven palettes. Log
+out and pick **Seiza** on the login screen, or run `seiza` from a text console.
+`seiza doctor` lists any optional programs you are missing. It is not on the AUR
+yet.
+
+The rest of this section is for building from source by hand.
 
 ### 1. Dependencies (Arch and Arch-based)
 
@@ -67,7 +84,7 @@ There is no distro package yet, so Seiza is built from source.
 sudo pacman -S --needed git base-devel rust \
   wlroots0.20 scenefx libinput wayland wayland-protocols libxkbcommon \
   libxcb xcb-util-wm \
-  kitty xorg-xwayland wl-clipboard libnotify
+  kitty xorg-xwayland wl-clipboard libnotify ttf-jetbrains-mono-nerd
 ```
 
 The first three lines are what the build needs (with `rust`, or a recent stable
@@ -98,8 +115,9 @@ compiler, `make`, `pkg-config`, `wayland-scanner` and a Rust toolchain.
 | `pacman-contrib` (and `yay`) | the updates card |
 | `xdg-desktop-portal-wlr`, `xdg-desktop-portal-gtk` | screen sharing and file dialogs |
 
-The interface font is [Maple Mono NF](https://github.com/subframe7536/maple-font);
-without it the system sans is used.
+The interface font is [Maple Mono NF](https://github.com/subframe7536/maple-font)
+(AUR: `maplemono-nf`). Without it JetBrains Mono is used, and Settings lets you
+pick any installed font.
 
 After installing, `seiza doctor` lists what is missing.
 </details>
@@ -187,6 +205,8 @@ seiza validate                                                                  
 ```kdl
 keyboard { layout "us"; }   // XKB_DEFAULT_LAYOUT, when set, wins over this
 
+sky { season "auto"; hemisphere "north"; }   // or "off", or a season by name
+
 binds {
     Super+b { spawn "firefox"; }
 }
@@ -206,7 +226,7 @@ Scripts can drive Seiza through `seiza <command>` and its socket: see
 | `protocols/` | vendored Wayland protocol XML |
 | `portals/` | xdg-desktop-portal configuration |
 | `scripts/` | helpers, desktop entries, `seiza-update` |
-| `tests/` | compositor unit and smoke tests |
+| `packaging/` | the Arch `PKGBUILD` |
 | `docs/ipc.md` | the IPC between the compositor and satellites |
 
 `make test` runs the satellites' unit tests, and `make check` adds the build and
