@@ -8,6 +8,8 @@ mod ui;
 
 use std::sync::{Arc, Mutex};
 
+use seiza_common::{draw::Canvas, kit, palette::{palette, rgba}};
+
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, FrameCallbackData},
     delegate_registry,
@@ -49,6 +51,9 @@ struct Editor {
     configured: bool,
     frame_pending: bool,
     dirty: bool,
+    anim: kit::Anim,
+    shown: f32,              // the visibility last drawn
+    content: Option<Canvas>, // the window at full visibility
     exit: bool,
     chord: bool, // ctrl or alt held: not typing
     down: bool,  // a button held: dragging a star
@@ -82,7 +87,7 @@ impl Editor {
         match event.keysym {
             Keysym::Escape if self.ui.focus.is_some() => self.ui.focus = None,
             Keysym::Escape if self.ui.selected.is_some() => self.ui.selected = None,
-            Keysym::Escape => self.exit = true,
+            Keysym::Escape => self.anim.close(),
             Keysym::Return | Keysym::KP_Enter => {
                 let e = self.ui.enter(w, h);
                 self.run(e);
@@ -115,11 +120,22 @@ impl Editor {
     }
 
     fn draw(&mut self, qh: &QueueHandle<Self>) {
-        if !self.configured || self.frame_pending || !self.dirty {
+        if !self.configured || self.frame_pending {
             return;
         }
-        self.dirty = false;
-        let cv = self.ui.render(self.size.0 as usize, self.size.1 as usize);
+        self.anim.open();
+        let (e, moving, closed) = self.anim.visibility();
+        if closed {
+            self.exit = true;
+        }
+        if self.exit || !(self.dirty || moving || e != self.shown) {
+            return;
+        }
+        if std::mem::take(&mut self.dirty) || self.content.is_none() {
+            self.content = Some(self.ui.render(self.size.0 as usize, self.size.1 as usize));
+        }
+        self.shown = e;
+        let cv = frame(self.content.as_ref().expect("drawn above"), e);
         let (buffer, canvas) = self.pool.create_buffer(cv.w as i32, cv.h as i32, cv.w as i32 * 4, wl_shm::Format::Argb8888).expect("create buffer");
         // shortcut: assumes a little-endian host, which Argb8888 in memory then matches.
         let bytes = unsafe { std::slice::from_raw_parts(cv.px.as_ptr() as *const u8, cv.px.len() * 4) };
@@ -202,8 +218,10 @@ impl KeyboardHandler for Editor {
     fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32, _: &[u32], _: &[Keysym]) {}
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32) {}
     fn press_key(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
-        self.key(&event);
-        self.draw(qh);
+        if !self.anim.is_closing() {
+            self.key(&event);
+            self.draw(qh);
+        }
     }
     fn repeat_key(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
         if event.keysym != Keysym::Return && event.keysym != Keysym::Escape {
@@ -221,7 +239,7 @@ impl PointerHandler for Editor {
     fn pointer_frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         let (w, h) = (self.size.0 as f32, self.size.1 as f32);
         for e in events {
-            if &e.surface != self.layer.wl_surface() {
+            if self.anim.is_closing() || &e.surface != self.layer.wl_surface() {
                 continue;
             }
             let (x, y) = (e.position.0 as f32, e.position.1 as f32);
@@ -276,6 +294,14 @@ impl ProvidesRegistryState for Editor {
 
 smithay_client_toolkit::delegate_dispatch2!(Editor);
 
+/// The window at visibility `e`: the dimmed screen fades, the window slides up into place over it.
+fn frame(content: &Canvas, e: f32) -> Canvas {
+    let mut cv = Canvas { w: content.w, h: content.h, px: vec![0; content.w * content.h] };
+    cv.round_rect(0.0, 0.0, content.w as f32, content.h as f32, 0.0, rgba(palette().sky, 0.82 * e));
+    cv.over(&kit::appear(content, e, 0..content.h), 0, 0);
+    cv
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--dump") {
@@ -288,7 +314,7 @@ fn main() {
         });
         ui.selected = Some(1);
         ui.star_name = "north".into();
-        let cv = ui.render(1920, 1080);
+        let cv = frame(&ui.render(1920, 1080), 1.0);
         let mut ppm = format!("P6 {} {} 255\n", cv.w, cv.h).into_bytes();
         ppm.extend(cv.px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]));
         std::fs::write(args.get(1).expect("--dump needs a file"), ppm).unwrap();
@@ -337,6 +363,9 @@ fn main() {
         configured: false,
         frame_pending: false,
         dirty: true,
+        anim: kit::Anim::default(),
+        shown: 0.0,
+        content: None,
         exit: false,
         chord: false,
         down: false,

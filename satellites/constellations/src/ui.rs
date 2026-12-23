@@ -4,14 +4,15 @@
 
 use seiza_common::{
     draw::{load_font, Canvas, Text},
-    figure,
+    figure, kit,
     palette::{palette, rgba},
 };
 
 use crate::model::{Sky, Star, View, TERRITORY};
 
 pub const W: f32 = 1180.0;
-pub const H: f32 = 680.0;
+pub const H: f32 = 664.0;
+const FOOT: f32 = 44.0; // room for the message and what esc does
 
 #[derive(Clone, Copy)]
 struct R(f32, f32, f32, f32);
@@ -22,24 +23,24 @@ impl R {
     }
 }
 
-const CANVAS: R = R(250.0, 100.0, 560.0, 410.0);
+const CANVAS: R = R(250.0, 122.0, 560.0, 410.0);
 const CANVAS_SIZE: (f64, f64) = (560.0, 410.0);
-const TEMPLATE_NAME: R = R(250.0, 534.0, 250.0, 38.0);
-const SAVE: R = R(516.0, 534.0, 120.0, 38.0);
-const DELETE: R = R(644.0, 534.0, 120.0, 38.0);
-const REMOVE_STAR: R = R(840.0, 424.0, 316.0, 38.0);
-const STAR_NAME: R = R(840.0, 480.0, 230.0, 38.0);
-const RENAME: R = R(1078.0, 480.0, 78.0, 38.0);
+const TEMPLATE_NAME: R = R(250.0, 556.0, 250.0, 38.0);
+const SAVE: R = R(516.0, 556.0, 140.0, 38.0);
+const DELETE: R = R(666.0, 556.0, 104.0, 38.0);
+const REMOVE_STAR: R = R(840.0, 446.0, 316.0, 38.0);
+const STAR_NAME: R = R(840.0, 502.0, 230.0, 38.0);
+const RENAME: R = R(1078.0, 502.0, 78.0, 38.0);
 const TEMPLATE_ROWS: usize = 14;
 const STAR_ROWS: usize = 9;
 const REACH: f64 = 16.0; // how near a click must be to a star on the canvas, in pixels
 
 fn template_row(i: usize) -> R {
-    R(24.0, 100.0 + 32.0 * i as f32, 196.0, 30.0)
+    R(24.0, 122.0 + 32.0 * i as f32, 196.0, 30.0)
 }
 
 fn star_row(i: usize) -> R {
-    R(840.0, 100.0 + 34.0 * i as f32, 316.0, 32.0)
+    R(840.0, 122.0 + 34.0 * i as f32, 316.0, 32.0)
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -87,6 +88,7 @@ pub struct Ui {
     drag: Option<Drag>,
     t22: Text,
     t17: Text,
+    t15: Text,
     t13: Text,
 }
 
@@ -112,6 +114,7 @@ impl Ui {
             drag: None,
             t22: Text::new(font.clone(), 24.0),
             t17: Text::new(font.clone(), 17.0),
+            t15: Text::new(font.clone(), 15.0),
             t13: Text::new(font, 13.0),
         }
     }
@@ -335,11 +338,17 @@ impl Ui {
     }
 
     fn button(&mut self, cv: &mut Canvas, r: R, ox: f32, oy: f32, label: &str, lit: bool) {
+        let at = (ox + r.0, oy + r.1, r.2, r.3);
+        if lit {
+            kit::pill_button(cv, &mut self.t15, at, label, true);
+            return;
+        }
+        // one that is not the obvious next step: a quiet outline
         let p = palette();
-        let (x, y) = (ox + r.0, oy + r.1);
-        cv.round_rect(x, y, r.2, r.3, r.3 / 2.0, if lit { rgba(p.star, 0.95) } else { rgba(p.dust, 0.9) });
-        let tw = self.t17.width(label);
-        self.t17.draw(cv, x + r.2 / 2.0 - tw / 2.0, y + r.3 / 2.0 + 6.0, label, if lit { rgba(p.sky, 1.0) } else { rgba(p.text, 0.9) });
+        cv.round_rect(at.0, at.1, r.2, r.3, r.3 / 2.0, rgba(p.text, 0.16));
+        cv.round_rect(at.0 + 1.0, at.1 + 1.0, r.2 - 2.0, r.3 - 2.0, r.3 / 2.0 - 1.0, rgba(p.panel, 1.0));
+        let tw = self.t15.width(label);
+        self.t15.draw(cv, at.0 + (r.2 - tw) / 2.0, at.1 + r.3 / 2.0 + 5.0, label, rgba(p.text, 0.7));
     }
 
     #[allow(clippy::too_many_arguments)] // a layout helper: every argument is a different thing
@@ -387,19 +396,16 @@ impl Ui {
 
     pub fn render(&mut self, w: usize, h: usize) -> Canvas {
         let p = palette();
-        let mut cv = Canvas { w, h, px: vec![0; w * h] };
-        let a = 0.86;
-        let ch = |v: f32| (v * a * 255.0) as u32;
-        cv.px.fill(((a * 255.0) as u32) << 24 | ch(p.sky[0]) << 16 | ch(p.sky[1]) << 8 | ch(p.sky[2]));
         let (ox, oy) = Self::origin(w as f32, h as f32);
-        cv.round_rect(ox - 1.0, oy - 1.0, W + 2.0, H + 2.0, 25.0, rgba(p.star, 0.3));
-        cv.round_rect(ox, oy, W, H, 24.0, rgba(p.panel, 1.0));
+        let mut cv = kit::window_plate(w, h, (ox, oy), (W, H), FOOT);
 
-        self.t22.draw(&mut cv, ox + 24.0, oy + 54.0, "constellations", rgba(p.text, 1.0));
-        self.t13.draw(&mut cv, ox + 250.0, oy + 80.0, &format!("{}: click to add a star, drag to move it, click two to join them", self.view_name()), rgba(p.text, 0.5));
+        self.t22.draw(&mut cv, ox + 24.0, oy + 46.0, "constellations", rgba(p.text, 0.95));
+        self.t13.draw(&mut cv, ox + 250.0, oy + 46.0, "click to add a star, drag to move it, click two to join them", rgba(p.text, 0.45));
+        for (x, wide, title) in [(12.0, 220.0, "templates"), (238.0, 584.0, self.view_name().as_str()), (830.0, 338.0, "stars")] {
+            kit::card(&mut cv, &mut self.t13, ox + x, oy + 72.0, wide, 540.0, title);
+        }
 
         // the templates
-        self.t17.draw(&mut cv, ox + 24.0, oy + 80.0, "templates", rgba(p.text, 0.7));
         let names = self.names.clone();
         for (i, name) in names.iter().take(TEMPLATE_ROWS).enumerate() {
             let r = template_row(i);
@@ -411,7 +417,7 @@ impl Ui {
             let mark = if figure::is_built_in(name) { "" } else { "  *" };
             self.t17.draw(&mut cv, ox + r.0 + 14.0, oy + r.1 + 21.0, &format!("{name}{mark}"), rgba(p.text, if armed { 1.0 } else { 0.7 }));
         }
-        self.t13.draw(&mut cv, ox + 24.0, oy + 100.0 + 32.0 * TEMPLATE_ROWS as f32 + 18.0, "* saved by you", rgba(p.text, 0.35));
+        self.t13.draw(&mut cv, ox + 24.0, oy + 122.0 + 32.0 * TEMPLATE_ROWS as f32 + 18.0, "* saved by you", rgba(p.text, 0.35));
 
         // the sky
         cv.round_rect(ox + CANVAS.0 - 1.0, oy + CANVAS.1 - 1.0, CANVAS.2 + 2.0, CANVAS.3 + 2.0, 21.0, rgba(p.star, 0.18));
@@ -436,10 +442,7 @@ impl Ui {
             let sel = self.selected == Some(i);
             let col = if sel { p.ice } else { p.star };
             let r = if sel { 11.0 } else { 8.0 };
-            for k in (1..8).rev() {
-                let rr = r * (1.0 + k as f32 * 0.5);
-                cv.round_rect(x - rr, y - rr, rr * 2.0, rr * 2.0, rr, rgba(col, 0.05));
-            }
+            cv.round_rect(x - r * 1.5, y - r * 1.5, r * 3.0, r * 3.0, r * 1.5, rgba(col, 0.10));
             cv.sparkle(x, y, r, rgba(col, 1.0));
             let label: String = names[i].chars().take(14).collect();
             let lw = self.t13.width(&label);
@@ -457,7 +460,6 @@ impl Ui {
         self.button(&mut cv, DELETE, ox, oy, "delete it", false);
 
         // the stars as a list
-        self.t17.draw(&mut cv, ox + 840.0, oy + 80.0, "stars", rgba(p.text, 0.7));
         let stars = self.sky.stars.clone();
         for (i, s) in stars.iter().take(STAR_ROWS).enumerate() {
             let r = star_row(i);
@@ -476,16 +478,16 @@ impl Ui {
             }
         }
         if stars.len() > STAR_ROWS {
-            self.t13.draw(&mut cv, ox + 840.0, oy + 100.0 + 34.0 * STAR_ROWS as f32 + 12.0, &format!("and {} more on the sky..", stars.len() - STAR_ROWS), rgba(p.text, 0.4));
+            self.t13.draw(&mut cv, ox + 840.0, oy + 122.0 + 34.0 * STAR_ROWS as f32 + 12.0, &format!("and {} more on the sky..", stars.len() - STAR_ROWS), rgba(p.text, 0.4));
         }
         self.button(&mut cv, REMOVE_STAR, ox, oy, "remove the selected star", false);
         let (sn, focus) = (self.star_name.clone(), self.focus);
         self.field(&mut cv, STAR_NAME, ox, oy, &sn, "rename this star", focus == Some(Field::Star));
         self.button(&mut cv, RENAME, ox, oy, "ok", false);
 
-        self.t13.draw(&mut cv, ox + 250.0, oy + H - 30.0, &self.msg.clone(), rgba(p.text, 0.55));
+        self.t13.draw(&mut cv, ox + 24.0, oy + H - 14.0, &self.msg.clone(), rgba(p.text, 0.55));
         let ew = self.t13.width("esc to close");
-        self.t13.draw(&mut cv, ox + W - 32.0 - ew, oy + H - 30.0, "esc to close", rgba(p.text, 0.35));
+        self.t13.draw(&mut cv, ox + W - 24.0 - ew, oy + H - 14.0, "esc to close", rgba(p.text, 0.35));
         cv
     }
 
@@ -601,9 +603,9 @@ mod tests {
             let (mut ui, at) = sky3();
             assert_eq!(cmds(press(&mut ui, at[2].0, at[2].1, true)), ["seiza delete-star 3"], "right-click on the canvas");
             assert!(cmds(press(&mut ui, at[1].0, at[1].1, true)).is_empty() && ui.msg.contains("apps"), "star b has two apps");
-            press(&mut ui, 900.0, 100.0 + 10.0, false); // star a, in the list
+            press(&mut ui, 900.0, 122.0 + 10.0, false); // star a, in the list
             assert_eq!(ui.selected, Some(0));
-            assert_eq!(cmds(press(&mut ui, 1000.0, 440.0, false)), ["seiza delete-star 1"]);
+            assert_eq!(cmds(press(&mut ui, 1000.0, 462.0, false)), ["seiza delete-star 1"]);
             let (mut ui, _) = sky3();
             ui.set_sky(Sky { stars: vec![star("only", 960.0, 540.0, 0)], ..Default::default() });
             ui.selected = Some(0);
@@ -615,18 +617,18 @@ mod tests {
     fn a_template_needs_two_clicks_and_saving_stores_the_sky_as_one() {
         at_config(|| {
             let (mut ui, _) = sky3();
-            assert!(cmds(press(&mut ui, 60.0, 100.0 + 32.0 * 1.0 + 10.0, false)).is_empty(), "the first click only picks it");
+            assert!(cmds(press(&mut ui, 60.0, 122.0 + 32.0 * 1.0 + 10.0, false)).is_empty(), "the first click only picks it");
             assert_eq!(ui.name, "dipper");
-            assert_eq!(cmds(press(&mut ui, 60.0, 100.0 + 32.0 * 1.0 + 10.0, false)), ["seiza figure dipper"]);
+            assert_eq!(cmds(press(&mut ui, 60.0, 122.0 + 32.0 * 1.0 + 10.0, false)), ["seiza figure dipper"]);
             // saving: name it, press save
-            press(&mut ui, 300.0, 550.0, false);
+            press(&mut ui, 300.0, 572.0, false);
             ui.name.clear();
             ui.type_text("my row!");
-            press(&mut ui, 560.0, 550.0, false);
+            press(&mut ui, 560.0, 572.0, false);
             let f = figure::load("myrow").expect("saved");
             assert_eq!((f.points.len(), f.links.clone()), (3, vec![(0, 1)]));
             assert!(ui.names.contains(&"myrow".to_string()));
-            press(&mut ui, 700.0, 550.0, false); // delete it again
+            press(&mut ui, 700.0, 572.0, false); // delete it again
             assert!(figure::load("myrow").is_none());
         });
     }
@@ -635,12 +637,12 @@ mod tests {
     fn renaming_sends_the_selected_stars_number() {
         at_config(|| {
             let (mut ui, _) = sky3();
-            press(&mut ui, 900.0, 100.0 + 34.0 + 10.0, false);
+            press(&mut ui, 900.0, 122.0 + 34.0 + 10.0, false);
             assert_eq!(ui.star_name, "b");
-            press(&mut ui, 900.0, 500.0, false);
+            press(&mut ui, 900.0, 522.0, false);
             ui.star_name.clear();
             ui.type_text("north");
-            assert_eq!(cmds(press(&mut ui, 1110.0, 500.0, false)), ["seiza rename-star 2 north"]);
+            assert_eq!(cmds(press(&mut ui, 1110.0, 522.0, false)), ["seiza rename-star 2 north"]);
         });
     }
 
