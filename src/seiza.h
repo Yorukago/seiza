@@ -489,6 +489,7 @@ void watch_config(struct tinywl_server *server);
 void tile_star(struct tinywl_server *server, struct star *s);
 void frames_all(struct tinywl_server *server);
 void update_border(struct tinywl_toplevel *tl);
+void frame_hole(struct wlr_scene_rect *border, struct wlr_scene_shadow *glow, int w, int h, int r);
 void frame_fit(struct wlr_scene_rect *border, struct wlr_scene_shadow *glow, const struct wlr_box *g,
 		double z, bool shown, bool focused, float a, const struct fview *view);
 /* Outputs and their cameras (output.c). */
@@ -498,6 +499,8 @@ struct tinywl_output *active_output(struct tinywl_server *server); /* under the 
 struct tinywl_output *overview_output(struct tinywl_server *server); /* the one in the constellation view, or NULL */
 void output_box(const struct tinywl_output *o, struct wlr_box *box); /* in the layout */
 void output_half(const struct tinywl_output *o, double *hx, double *hy); /* half its size: the screen centre */
+void star_corner(const struct tinywl_output *o, const struct star *s, double *x, double *y); /* the world point at a screen's top-left when centred on s */
+void star_cascade(struct tinywl_toplevel *tl, int n); /* place the n-th window of its star */
 void cursor_world(struct tinywl_output *o, struct tinywl_server *server, double *wx, double *wy); /* the cursor in world coordinates */
 void persist_startup(struct tinywl_server *server);
 bool star_tiled(const struct star *s);

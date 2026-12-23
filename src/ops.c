@@ -339,8 +339,7 @@ int op_load(void *ud, const char *name) {
 	wl_list_for_each(tl, &server->all_toplevels, all_link) {
 		tl->star = first;
 		tl->home = primary_output(server);
-		tl->wx = tl->star->cx - STAR_W / 2.0 + 60 + 40 * (n % 8);
-		tl->wy = tl->star->cy - STAR_H / 2.0 + 60 + 40 * (n % 8);
+		star_cascade(tl, n);
 		n++;
 	}
 	constellation_set_last(server->cfg_dir, name);
@@ -570,8 +569,9 @@ void toplevel_set_mode(struct tinywl_toplevel *tl, int mode) {
 	} else {
 		struct wlr_box r = mode == 2 ? tl->home->full : tl->home->usable;
 		int w = r.width ? r.width : STAR_W, h = r.height ? r.height : STAR_H;
-		tl->wx = tl->star->cx - STAR_W / 2.0 + (r.width ? r.x - tl->home->full.x : 0);
-		tl->wy = tl->star->cy - STAR_H / 2.0 + (r.height ? r.y - tl->home->full.y : 0);
+		star_corner(tl->home, tl->star, &tl->wx, &tl->wy);
+		tl->wx += r.width ? r.x - tl->home->full.x : 0;
+		tl->wy += r.height ? r.y - tl->home->full.y : 0;
 		tl_set_size(tl, w, h);
 	}
 	tl_set_maximized(tl, mode == 1);

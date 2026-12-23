@@ -126,6 +126,15 @@ void frame_fit(struct wlr_scene_rect *border, struct wlr_scene_shadow *glow, con
 	wlr_scene_node_set_position(&glow->node, gx - t - bloom, gy - t - bloom);
 }
 
+/* Cut the window's own rectangle out of the plate and the glow, leaving the frame around it. */
+void frame_hole(struct wlr_scene_rect *border, struct wlr_scene_shadow *glow, int w, int h, int r) {
+	struct clipped_region hole = {.area = {-border->node.x, -border->node.y, w, h}, .corners = corner_radii_new(r, r, r, r)};
+	wlr_scene_rect_set_clipped_region(border, hole);
+	hole.area.x = -glow->node.x;
+	hole.area.y = -glow->node.y;
+	wlr_scene_shadow_set_clipped_region(glow, hole);
+}
+
 /* Frosted glass: the blur fills the window's rectangle, and the plate and the glow get a hole there, or they would
  * be what the glass blurs (or, with opacity under 100, what shows through). Only a see-through window shows it. */
 static void blur_fit(struct tinywl_toplevel *tl, const struct wlr_box *g, double z, bool shown, float a) {
@@ -143,11 +152,7 @@ static void blur_fit(struct tinywl_toplevel *tl, const struct wlr_box *g, double
 	wlr_scene_blur_set_corner_radius(tl->blur, r);
 	wlr_scene_blur_set_alpha(tl->blur, a);
 	wlr_scene_node_set_position(&tl->blur->node, 0, 0);
-	struct clipped_region hole = {.area = {-tl->border->node.x, -tl->border->node.y, gw, gh}, .corners = corner_radii_new(r, r, r, r)};
-	wlr_scene_rect_set_clipped_region(tl->border, hole);
-	hole.area.x = -tl->glow->node.x;
-	hole.area.y = -tl->glow->node.y;
-	wlr_scene_shadow_set_clipped_region(tl->glow, hole);
+	frame_hole(tl->border, tl->glow, gw, gh, r);
 }
 
 void update_border(struct tinywl_toplevel *tl) {

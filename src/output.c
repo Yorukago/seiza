@@ -142,6 +142,24 @@ void output_half(const struct tinywl_output *o, double *hx, double *hy) {
 	*hy = (b.height > 0 ? b.height : 1080) / 2.0;
 }
 
+/* The world point at the top-left of output o when it is centred on star s: a screen need not be STAR_W x STAR_H. */
+void star_corner(const struct tinywl_output *o, const struct star *s, double *x, double *y) {
+	double hx = STAR_W / 2.0, hy = STAR_H / 2.0;
+	if (o) {
+		output_half(o, &hx, &hy);
+	}
+	*x = s->cx - hx;
+	*y = s->cy - hy;
+}
+
+/* The n-th window of a star opens a step down and right of the one before, on screen and inside the territory. */
+void star_cascade(struct tinywl_toplevel *tl, int n) {
+	double x, y;
+	star_corner(tl->home, tl->star, &x, &y);
+	tl->wx = fmax(x, tl->star->cx - STAR_W / 2.0) + 60 + 40 * (n % 8);
+	tl->wy = fmax(y, tl->star->cy - STAR_H / 2.0) + 60 + 40 * (n % 8);
+}
+
 void cursor_world(struct tinywl_output *o, struct tinywl_server *server, double *wx, double *wy) {
 	struct wlr_box b;
 	output_box(o, &b);

@@ -261,9 +261,7 @@ void toplevel_init_common(struct tinywl_server *server, struct tinywl_toplevel *
 	wl_list_for_each(other, &server->toplevels, link) {
 		n += other->star == toplevel->star;
 	}
-	n %= 8;
-	toplevel->wx = toplevel->star->cx - STAR_W / 2.0 + 60 + 40 * n;
-	toplevel->wy = toplevel->star->cy - STAR_H / 2.0 + 60 + 40 * n;
+	star_cascade(toplevel, n);
 	layout_toplevel(toplevel);
 }
 

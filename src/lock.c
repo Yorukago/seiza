@@ -44,6 +44,18 @@ void lock_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&server->lock_unlock.link);
 	wl_list_remove(&server->lock_destroy.link);
 	server->lock = NULL;
+	if (server->locked) { /* it died without unlocking: start another, but do not loop on one that keeps crashing */
+		static int64_t since;
+		static int tries;
+		if (now_ms() - since > 60000) {
+			since = now_ms();
+			tries = 0;
+		}
+		if (tries++ < 3) {
+			wlr_log(WLR_ERROR, "seiza: the lock screen died, starting it again");
+			op_spawn(server, "seiza-lock");
+		}
+	}
 }
 
 void server_new_lock(struct wl_listener *listener, void *data) {

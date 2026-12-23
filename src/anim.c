@@ -109,8 +109,10 @@ void ghost_start(struct tinywl_toplevel *tl) {
 	g->home = tl->home;
 	g->wx = tl->wx, g->wy = tl->wy, g->t0 = mono_s();
 	g->geo = tl_geometry(tl);
-	g->bx = a.x, g->by = a.y, g->mode = tl->mode;
-	g->sw = surface->current.width, g->sh = surface->current.height;
+	/* for_each_buffer counts from the tree's parent, the ghost places the buffer inside its own tree */
+	g->bx = a.x - tl->scene_tree->node.x, g->by = a.y - tl->scene_tree->node.y, g->mode = tl->mode;
+	double z = tl->home->cam.zoom; /* what is drawn (already cropped) at zoom 1 */
+	g->sw = lround(a.sb->dst_width / z), g->sh = lround(a.sb->dst_height / z);
 	g->focused = tl->server->seat->keyboard_state.focused_surface == surface;
 	wl_list_insert(&tl->server->ghosts, &g->link);
 	frames_all(tl->server);
@@ -151,11 +153,12 @@ bool ghost_step(struct tinywl_server *server) {
 		output_box(g->home, &ob);
 		wlr_scene_node_set_position(&g->tree->node, lround(ob.x - g->home->cam.x) + lround(g->wx * z + (z - pz) * g->geo.width / 2),
 			lround(ob.y - g->home->cam.y) + lround(g->wy * z + (z - pz) * g->geo.height / 2));
-		wlr_scene_node_set_position(&g->buf->node, g->bx, g->by);
+		wlr_scene_node_set_position(&g->buf->node, lround(g->bx * pz / z), lround(g->by * pz / z)); /* a cut-off window starts inside */
 		wlr_scene_buffer_set_dest_size(g->buf, fmax(1, lround(g->sw * pz)), fmax(1, lround(g->sh * pz)));
 		wlr_scene_buffer_set_corner_radius(g->buf, g->mode ? 0 : lround(WIN_RADIUS * pz));
 		wlr_scene_buffer_set_opacity(g->buf, 1.0f - (float)e);
 		frame_fit(g->border, g->glow, &g->geo, pz, !g->mode, g->focused, 1.0f - (float)e, NULL);
+		frame_hole(g->border, g->glow, lround(g->geo.width * pz), lround(g->geo.height * pz), lround(WIN_RADIUS * pz)); /* or the plate shows through the fading picture */
 	}
 	return any;
 }

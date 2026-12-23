@@ -14,13 +14,16 @@ static bool shortcuts_inhibited(struct tinywl_server *server) {
 
 /* Run the binding for this key combo, if there is one. True if it was one. */
 bool handle_keybinding(struct tinywl_server *server, uint32_t mods, xkb_keysym_t sym) {
-	/* Super+Escape (and Alt+Escape) always quit, even if the keys file is broken or rebinds them. */
-	if ((mods == KMOD_SUPER || mods == KMOD_ALT) && xkb_keysym_to_lower(sym) == XKB_KEY_Escape) {
+	/* Super+Escape (and Alt+Escape) quit, even if the keys file is broken or rebinds them. Not while a lock screen is
+	 * up: that would let anyone end the session. With the lock screen gone it stays the way out (there is no VT switching). */
+	if ((mods == KMOD_SUPER || mods == KMOD_ALT) && xkb_keysym_to_lower(sym) == XKB_KEY_Escape && !server->lock) {
 		op_quit(server);
 		return true;
 	}
 	const struct binding *b = keys_find(&server->keys, mods, sym);
-	if (!b || server->locked || shortcuts_inhibited(server)) { /* a locked session gets no compositor keys, only the lock client */
+	/* a locked session gets no compositor keys, only the lock client; if that died, the lock key brings it back */
+	bool relock = b && !server->lock && !strcmp(b->cmd, "seiza-lock");
+	if (!b || (server->locked && !relock) || shortcuts_inhibited(server)) {
 		return false;
 	}
 	char reply[128];

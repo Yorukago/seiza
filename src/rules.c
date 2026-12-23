@@ -49,8 +49,7 @@ void rules_apply(struct tinywl_toplevel *tl) {
 				n += o->star == to;
 			}
 			tl->star = to;
-			tl->wx = to->cx - STAR_W / 2.0 + 60 + 40 * (n % 8);
-			tl->wy = to->cy - STAR_H / 2.0 + 60 + 40 * (n % 8);
+			star_cascade(tl, n);
 		}
 		if (r->w > 0 && r->h > 0) {
 			tl_set_size(tl, r->w, r->h);

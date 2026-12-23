@@ -51,8 +51,10 @@ void tile_star(struct tinywl_server *server, struct star *s) {
 	}
 	struct wlr_box r = out ? out->usable : (struct wlr_box){0}, full = out ? out->full : (struct wlr_box){0};
 	int gap = g_tile.gap;
-	double ax = s->cx - STAR_W / 2.0 + (r.width ? r.x - full.x : 0) + gap;
-	double ay = s->cy - STAR_H / 2.0 + (r.height ? r.y - full.y : 0) + gap;
+	double ax, ay;
+	star_corner(out, s, &ax, &ay);
+	ax += (r.width ? r.x - full.x : 0) + gap;
+	ay += (r.height ? r.y - full.y : 0) + gap;
 	int aw = (r.width ? r.width : STAR_W) - 2 * gap, ah = (r.height ? r.height : STAR_H) - 2 * gap;
 	int mw = n == 1 ? aw : (int)((aw - gap) * g_tile.master);
 	for (int i = 0; i < n; i++) {
