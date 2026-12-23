@@ -502,8 +502,8 @@ fn along(x: f32) -> f32 {
 
 /// (id, label). The first `SWITCHES` are switches; the rest run `ACTIONS` (same order), but for the last, "awake".
 const SWITCHES: usize = 4;
-const TILES: [(&str, &str); 15] = [("wifi", "Wi-Fi"), ("bt", "Bluetooth"), ("mic", "Mic"), ("quiet", "quiet"), ("shot", "screenshot"), ("rec", "record"), ("clip", "clipboard"), ("sky", "overview"), ("reload", "reload"), ("lock", "lock"), ("settings", "settings"), ("music", "music"), ("pass", "passwords"), ("awake", "awake"), ("power", "power")];
-const ACTIONS: [(&str, &[&str]); 9] = [
+const TILES: [(&str, &str); 14] = [("wifi", "Wi-Fi"), ("bt", "Bluetooth"), ("mic", "Mic"), ("quiet", "quiet"), ("shot", "screenshot"), ("rec", "record"), ("clip", "clipboard"), ("sky", "overview"), ("reload", "reload"), ("lock", "lock"), ("settings", "settings"), ("music", "music"), ("awake", "awake"), ("power", "power")];
+const ACTIONS: [(&str, &[&str]); 8] = [
     ("seiza-shot", &["area"]),
     ("seiza-shot", &["record", "screen"]),
     ("seiza-launcher", &["--clip"]),
@@ -512,7 +512,6 @@ const ACTIONS: [(&str, &[&str]); 9] = [
     ("seiza-lock", &[]),
     ("seiza-settings", &[]),
     ("seiza-wonder", &[]),
-    ("seiza-launcher", &["--pass"]),
 ];
 
 /// The three sizes of text the panel draws, loaded once (parsing the font is the slow part of a frame).
@@ -749,7 +748,6 @@ fn render(st: &State, h: u32, hover: Option<Hit>, fonts: &mut Fonts) -> (Canvas,
                 "lock" => cv.icon_lock(cx, iy, 11.0, fg),
                 "settings" => cv.icon_gear(cx, iy, 11.0, fg),
                 "music" => cv.icon_note(cx, iy, 11.0, fg),
-                "pass" => cv.icon_key(cx, iy, 11.0, fg),
                 "power" => cv.icon_bolt(cx, iy, 11.0, fg),
                 _ => cv.icon_cup(cx, iy, 11.0, fg),
             }

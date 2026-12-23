@@ -51,7 +51,7 @@ night sky and the stars. So I called her Seiza, after the constellations.
 - **A whole desktop:** bar, launcher with clipboard history, lock screen,
   notifications, volume and brightness OSD, widgets, side panel, settings,
   help, screenshots and screen recording, session menu and polkit agent.
-- **Extras:** a diary, a music player (wonder), a read-only KeePass vault, and
+- **Extras:** a diary, a music player (wonder), and
   [HueHaven](https://github.com/Yorukago/HueHeaven-CLI) palettes.
 - **Hot-reloaded configuration:** changes apply about 200 ms after you save.
 - **Also:** multiple monitors (each with its own camera, sky and bar),
@@ -219,7 +219,6 @@ It works, and it is daily drivable.
 - Multiple monitors work (tested with a laptop and a TV). The second screen goes
   to the left or right of the first, chosen in Settings > screens.
 - Screen sharing works, but the picker is basic: it only chooses a whole screen.
-- The vault is read-only.
 - Window rules in `seiza.kdl` can send an app to a named star. Autostarting apps
   per star or constellation (XDG autostart) is still an idea.
 

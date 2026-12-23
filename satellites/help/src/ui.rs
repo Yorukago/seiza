@@ -46,7 +46,6 @@ const WHAT: &[(&str, &str, &str)] = &[
     ("seiza switch", "window switcher", "Windows"),
     ("seiza keymap-next", "switch the keyboard layout", "Session"),
     ("seiza-launcher --clip", "clipboard history", "Apps"),
-    ("seiza-launcher --pass", "password vault", "Apps"),
     ("seiza-launcher", "launcher", "Apps"),
     ("seiza-shot area", "screenshot an area", "Capture"),
     ("seiza-shot screen", "screenshot the screen", "Capture"),
@@ -185,7 +184,6 @@ const FIXED: &[(&str, &[(&str, &str)])] = &[
         ("Esc", "close"),
     ]),
     ("In the clipboard", &[("Enter", "paste"), ("Tab", "pin until you log out"), ("Delete", "forget"), ("Esc", "close")]),
-    ("In the password vault", &[("Enter", "copy"), ("Tab", "next field (\u{2190} goes back)"), ("Esc", "back or close")]),
     ("In the player", &[
         ("space", "play or pause"),
         ("\u{2191} \u{2193}", "volume, or move in a list"),

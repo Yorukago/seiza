@@ -20,7 +20,7 @@ check nmcli         "wifi in the bar and panel"          networkmanager
 check bluetoothctl  "bluetooth in the bar and panel"     bluez-utils
 check brightnessctl "brightness slider and keys"         brightnessctl
 check curl          "weather, feeds, voyager, wonder covers" curl
-check wl-copy       "clipboard history, vault, screenshots" wl-clipboard
+check wl-copy       "clipboard history, screenshots" wl-clipboard
 check wl-paste      "clipboard history"                  wl-clipboard
 check grim          "screenshots"                        grim
 check slurp         "screenshot area picker"             slurp
