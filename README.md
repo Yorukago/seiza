@@ -1,68 +1,200 @@
-# Seiza
+<!-- ASSET: docs/assets/banner.png (1280x320). When it exists, put it above the title:
+<p align="center"><img src="docs/assets/banner.png" alt="Seiza" width="100%"></p>
+-->
 
-A Wayland compositor written in C on top of wlroots and scenefx, plus a set of
-Rust "satellites" that make up the rest of the desktop: bar, launcher, lock
-screen, widgets, settings and more!
+<h1 align="center">✦ Seiza ✦</h1>
 
-<!-- *insert a screenshot or short gif of the desktop...haha* -->
+<p align="center">
+  A Wayland compositor where your workspaces are stars.<br>
+  Windows live in stars, stars form constellations, and you fly a camera between them.
+</p>
 
-## Features
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#first-keys">First keys</a> ·
+  <a href="#configure">Configure</a> ·
+  <a href="docs/ipc.md">Scripting</a>
+</p>
 
-- Compositor (`src/seiza.c`): Basically made on wlroots, subject to a LOT of refactoring, not even the devil wants to touch this
-- Satellites: bar, launcher, lock screen, OSD, notifications, widgets, settings, help, diary, music player (wonder), password vault (pass)
-- Constellations: Windows live inside the stars, stars live inside contellations, you can make your own constellations and use them too!
-- Hot-reloaded configuration: the config dir is being watched and applied like...200ms after being saved
+![The Seiza desktop: bar, widgets and two terminals over a night sky](docs/assets/desktop.png)
 
-## Requirements
+Seiza is a compositor written in C on top of wlroots and scenefx, plus a set of
+Rust programs ("satellites") that make up the rest of the desktop. *Seiza*
+(星座) is Japanese for "constellation".
 
-- wlroots 0.20, scenefx 0.5, libinput, wayland-server, xkbcommon, xcb (+ icccm, ewmh)
-- A C compiler, `make`, `pkg-config`
-- Rust toolchain (`cargo`) for the satellites
-- Optional: `wl-clipboard` (clipboard sharing in nested mode), 
+Seiza started on a whim; there is no grand story behind her. I have always
+loved Hyprland and how much you can customize it, and when I saw driftwm doing
+something so different, I wanted to adapt that idea to the things I like: the
+night sky and the stars. So I called her Seiza, after the constellations.
 
-## Build and try it
+## A look around
 
-```sh
-make                 # build ./seiza
-make run             # run nested inside your current compositor, with kitty
-make clipboard       # same, with the host clipboard shared
-make test            # satellite unit tests (cargo test)
-```
+| | |
+|---|---|
+| ![Overview: four named stars joined by threads](docs/assets/overview.png) | ![Launcher showing apps as stars](docs/assets/launcher.png) |
+| **The overview** (`Super+o`): every star at once | **The launcher** (`Super+l`): apps as a list or as stars |
 
-Set the keyboard layout with `keyboard { layout "us" }` in `~/.config/seiza/seiza.kdl` (without it, seiza
-uses `XKB_DEFAULT_LAYOUT`, else the system default). For the nested session, `make run LAYOUT=us` wins over the file.
+![The help window listing the key bindings](docs/assets/help.png)
+
+**Help** (`Super+h`) lists the bindings you actually have, including your own.
+
+<!-- ASSET: docs/assets/demo.gif (1280x720, about 10 s): flying between stars, zooming out to the overview and back. -->
+
+## What you get
+
+- **A sky instead of a workspace list.** Pan and zoom the camera, make new
+  stars, name them, move them, and join them with threads.
+- **Constellations.** Lay your stars out on a figure, or draw your own in the
+  constellation editor (`Super+c`) and browse them with `Super+k`.
+- **Floating windows, tiling when you want it.** New windows cascade;
+  `Super+t` tiles the current star.
+- **A whole desktop:** bar, launcher with clipboard history, lock screen,
+  notifications, volume and brightness OSD, widgets, side panel, settings,
+  help, screenshots and screen recording, session menu and polkit agent.
+- **Extras:** a diary, a music player (wonder), a read-only KeePass vault, and
+  [HueHaven](https://github.com/Yorukago/HueHeaven-CLI) palettes.
+- **Hot-reloaded configuration:** changes apply about 200 ms after you save.
+- **Also:** multiple monitors (each with its own camera, sky and bar),
+  fractional scaling, night light, XWayland and a scripting socket.
 
 ## Install
 
+There is no distro package yet, so Seiza is built from source.
+
+### 1. Dependencies (Arch and Arch-based)
+
 ```sh
-make install           # seiza + satellites into ~/.local/bin (PREFIX to change)
-make install-session   # list Seiza in SDDM/GDM (needs sudo)
+sudo pacman -S --needed git base-devel rust \
+  wlroots0.20 scenefx libinput wayland wayland-protocols libxkbcommon \
+  libxcb xcb-util-wm \
+  kitty xorg-xwayland wl-clipboard libnotify
 ```
 
-Seiza autostarts its satellites. From inside a session, `seiza-update`
-rebuilds, installs and restarts them.
+The first three lines are what the build needs (with `rust`, or a recent stable
+toolchain from rustup; the crates use edition 2024). The last line is for daily
+use: `kitty` is the default terminal and `xorg-xwayland` runs X11 apps.
 
-## Usage
+On other distributions you need: wlroots 0.20, scenefx 0.5, libinput,
+wayland-server, wayland-protocols, xkbcommon, xcb (with icccm and ewmh), a C
+compiler, `make`, `pkg-config`, `wayland-scanner` and a Rust toolchain.
 
-<!-- TODO: the 5-10 keybindings people need first (Super+... ), or point to seiza-help -->
-(for sake of ease of use, ill call the SUPER key the meta key)
+<details>
+<summary><b>Optional programs</b> (a card or button stays empty without its program)</summary>
 
-- meta + H           help
-- meta + L           launcher (+ tab inside is star listed)
-- meta + V           clipboard
-- meta + G           HueHaven (refer to my other github repo)
+| Arch package | Used for |
+|---|---|
+| `wireplumber` | volume in the bar, panel, OSD and media keys |
+| `playerctl` | media card and media keys |
+| `networkmanager`, `bluez-utils` | Wi-Fi and Bluetooth in the bar and panel |
+| `brightnessctl` | brightness slider and keys |
+| `upower` | battery time estimate |
+| `curl` | weather, calendar feeds, wonder covers |
+| `grim`, `slurp` | screenshots and the color picker |
+| `tesseract`, `tesseract-data-eng` | copy text from the screen |
+| `wf-recorder` | screen recording |
+| `imagemagick` | picture thumbnails and cover art |
+| `wallust` | colors taken from a wallpaper picture |
+| `mpv`, `yt-dlp` | the music player |
+| `pacman-contrib` (and `yay`) | the updates card |
+| `xdg-desktop-portal-wlr`, `xdg-desktop-portal-gtk` | screen sharing and file dialogs |
 
-- meta + S           settings
-- meta + enter       kitty
+The interface font is [Maple Mono NF](https://github.com/subframe7536/maple-font);
+without it the system sans is used.
 
-- windows cascade if you open lots on top of eachother - like windows
-- you can resize windows using meta + right click
-- you can move windows using meta + left click
+After installing, `seiza doctor` lists what is missing.
+</details>
 
-- to move the camera, hold meta and left click and drag on empty sky
-- to zoom in/out, hold meta and scroll up/down
+### 2. Build and try it in a window
 
-More keybinds on seiza-help!!
+```sh
+git clone https://github.com/Yorukago/seiza.git
+cd seiza
+make                     # the compositor
+make satellites          # everything else (downloads crates the first time)
+make install             # into ~/.local/bin (PREFIX to change)
+make run LAYOUT=us       # nested inside your current compositor
+```
+
+`LAYOUT` is your keyboard layout; without it `make run` uses `pt`. Installing
+first matters: a nested Seiza starts its satellites from your `PATH` or from the
+directory of the `seiza` binary. A host compositor may keep some `Super`
+combinations for itself.
+
+`make install` also writes portal settings to `~/.config/xdg-desktop-portal/`.
+
+HueHaven's built-in palettes are compiled in only if its repository is at
+`~/Projects/HueHeaven-CLI` (or `HH_DIR` points to it) at build time. Without it,
+`Super+g` lists only your own palettes.
+
+### 3. Use it as your session
+
+```sh
+make install-session     # list Seiza in SDDM/GDM (needs sudo)
+```
+
+Then log out and pick **Seiza**. From inside a session, `seiza-update` rebuilds,
+installs and restarts the satellites from the same checkout.
+
+<details>
+<summary>For packagers</summary>
+
+```sh
+make satellites
+make DESTDIR="$pkgdir" PREFIX=/usr install
+```
+
+A system-wide install also places the session entry, portal settings and
+licenses.
+</details>
+
+## First keys
+
+`Super` is the Windows/Meta key.
+
+| Keys | What it does |
+|---|---|
+| `Super+h` | help: every binding |
+| `Super+Return` | terminal (kitty) |
+| `Super+l` | launcher (`Tab` switches between list and stars) |
+| `Super+q` / `Super+m` / `Super+t` | close / maximize window, tile the star |
+| `Super+Tab` | window switcher |
+| `Super+n`, `Super+1`...`9` | new star, fly to a star |
+| `Super+o` | overview |
+| `Super+s` / `Super+d` | settings / side panel |
+| `Super+v` | clipboard history |
+| `Super+p` or `Print` | screenshot an area |
+| `Super+Shift+l` | lock |
+| `Super+Escape` (or `Alt+Escape`) | quit Seiza |
+
+| Mouse | What it does |
+|---|---|
+| `Super` + left drag | move a window, or drag the sky to pan the camera |
+| `Super` + right drag | resize a window |
+| `Super` + scroll | zoom |
+| rest the pointer in the top-right corner | open the side panel |
+
+## Configure
+
+Everything lives in `~/.config/seiza/`, mainly `seiza.kdl`. Most of it can also
+be changed in Settings (`Super+s`).
+
+```sh
+mkdir -p ~/.config/seiza
+test -e ~/.config/seiza/seiza.kdl || seiza-conf docs > ~/.config/seiza/seiza.kdl   # every option, commented out
+seiza validate                                                                     # check it for mistakes
+```
+
+```kdl
+keyboard { layout "us"; }   // XKB_DEFAULT_LAYOUT, when set, wins over this
+
+binds {
+    Super+b { spawn "firefox"; }
+}
+```
+
+Your bindings are added to the built-in ones; the same combination replaces one.
+Scripts can drive Seiza through `seiza <command>` and its socket: see
+[docs/ipc.md](docs/ipc.md).
 
 ## Project layout
 
@@ -74,45 +206,47 @@ More keybinds on seiza-help!!
 | `protocols/` | vendored Wayland protocol XML |
 | `portals/` | xdg-desktop-portal configuration |
 | `scripts/` | helpers, desktop entries, `seiza-update` |
+| `tests/` | compositor unit and smoke tests |
 | `docs/ipc.md` | the IPC between the compositor and satellites |
+
+`make test` runs the satellites' unit tests, and `make check` adds the build and
+clippy.
 
 ## Status
 
-it works, its daily drivable
+It works, and it is daily drivable.
 
-it has its own polkit agent now, but its still missing a better screenshare picker...
-
-multiple monitors work! each one gets its own camera, sky and bar, and you can pick which side the second one is on
-in settings > input (tested with a laptop and a tv, left or right only for now)
-
-i was also planning to have a "hyprland" mode, where windows instead of cascading, they'd behave like hyprland - tiled and gliding~
-
-seiza-pass is still read only, practically a stub
-
-im also planning to refactor seiza.c since not even i wanna touch it at this point
-
-maybe a XDG autostart - where apps would autostart based on the star on which constellation 
-
+- Multiple monitors work (tested with a laptop and a TV). The second screen goes
+  to the left or right of the first, chosen in Settings > screens.
+- Screen sharing works, but the picker is basic: it only chooses a whole screen.
+- The vault is read-only.
+- Window rules in `seiza.kdl` can send an app to a named star. Autostarting apps
+  per star or constellation (XDG autostart) is still an idea.
 
 ## Warnings
 
-sometimes when suspending my laptop sometimes seiza just stops wanting to exist (honestly same), some AMD laptops need panel self-refresh off
-to resume
+Sometimes, when suspending a laptop, Seiza just stops wanting to exist (honestly,
+same). Some AMD laptops need panel self-refresh turned off to resume.
 
-still this is pretty much a love project, made to integrate both ysh (sigh...another repo to put) and to show love for the game of making "things" 
-that might make my life easier (or harder....im looking at u screenshare.)
-
+This is very much a love project, made to work with ysh and to show love for the
+game of making "things" that might make my life easier (or harder... I'm looking
+at you, screen sharing).
 
 ## Credits
 
-i gotta thank my friends that made me finally make this repo, usually im too shy/embarrassed to show off my work
+I have to thank my friends, who made me finally make this repo; usually I'm too
+shy to show off my work.
 
-i gotta also thank Claude, from anthropic, that helped quite a lot in the making of this, legit id take a thousand years to make this if it wasnt for 
-my bestie Claudie!!! 
+I also have to thank Claude, from Anthropic, who helped quite a lot in the making
+of this. It would have taken me a thousand years without my bestie Claudie!!!
 
-anyone that indirectly and directly made and contributed to Rust, wlroots, Maple-Mono Font, and everyone else!!
-and to u dear reader
+Thank you to [driftwm](https://github.com/malbiruk/driftwm), where I first saw a
+desktop on an infinite canvas and wanted one of my own.
 
+And everyone who directly or indirectly made and contributed to Rust, wlroots,
+the Maple Mono font, and everything else. And you, dear reader.
+
+<!-- ASSET: docs/assets/signature.png (400x120, transparent), optional: a small doodle or sign-off. -->
 
 ## License
 
