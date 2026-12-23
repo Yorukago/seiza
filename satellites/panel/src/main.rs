@@ -725,19 +725,19 @@ fn render(st: &State, h: u32, hover: Option<Hit>, fonts: &mut Fonts) -> (Canvas,
 
     // quick actions: round buttons with their name under them
     let quick: Vec<usize> = shown.iter().copied().filter(|&i| i >= SWITCHES).collect();
-    for row in quick.chunks(5) {
-        let pitch = (wf - 2.0 * PAD) / row.len() as f32;
+    // one column grid for every row, so a short last row lines up instead of floating in the middle
+    let cols = if quick.len() % 5 == 1 { 4 } else { 5 }; // never one button alone on a row
+    for row in quick.chunks(cols) {
+        let pitch = (wf - 2.0 * PAD) / cols.min(quick.len()) as f32;
         for (n, &i) in row.iter().enumerate() {
             let (id, name) = TILES[i];
             let hid = st.hidden.iter().any(|h| h == id);
             let cx = PAD + pitch * (n as f32 + 0.5);
             let lit = hover == Some(Hit::Tile(i));
-            cv.round_rect(cx - 23.0, y, 46.0, 46.0, 23.0, rgba(if lit { p.star } else { p.text }, if lit { 0.9 } else { 0.22 }));
-            cv.round_rect(cx - 22.0, y + 1.0, 44.0, 44.0, 22.0, rgba(p.panel, 1.0));
-            if (id == "awake" && st.awake) || (id == "power" && st.profile.is_some_and(|p| p != "balanced")) {
-                cv.round_rect(cx - 22.0, y + 1.0, 44.0, 44.0, 22.0, rgba(p.dust, 1.0));
-                cv.round_rect(cx - 23.0, y, 46.0, 46.0, 23.0, rgba(p.star, 0.35));
-            }
+            // switched on looks like the switch tiles above: a star rim around a dust fill
+            let on = (id == "awake" && st.awake) || (id == "power" && st.profile.is_some_and(|p| p != "balanced"));
+            cv.round_rect(cx - 23.0, y, 46.0, 46.0, 23.0, rgba(if on || lit { p.star } else { p.text }, if lit { 0.9 } else if on { 0.8 } else { 0.22 }));
+            cv.round_rect(cx - 22.0, y + 1.0, 44.0, 44.0, 22.0, rgba(if on { p.dust } else { p.panel }, 1.0));
             let fg: Rgba = rgba(p.text, if hid { 0.3 } else { 0.92 });
             let iy = y + 23.0;
             match id {

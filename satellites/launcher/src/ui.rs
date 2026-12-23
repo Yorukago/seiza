@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use seiza_common::{
     apps::{rank, App, Group, GROUPS},
     draw::{composite, shared_font, Canvas, Rgba, Text},
+    kit::window_plate,
     palette::{palette, rgba},
 };
 
@@ -325,8 +326,7 @@ impl Ui {
     fn render_list(&mut self, cv: &mut Canvas) {
         let p = palette();
         let (px, py, pw, ph) = self.panel();
-        cv.round_rect(px - 1.0, py - 1.0, pw + 2.0, ph + 2.0, 21.0, rgba(p.star, 0.35));
-        cv.round_rect(px, py, pw, ph, 20.0, rgba(p.panel, 1.0));
+        *cv = window_plate(cv.w, cv.h, (px, py), (pw, ph), FOOT_H + 8.0);
 
         // search row: a ring with a sparkle, then the text pill
         let cy = py + HEAD_H / 2.0;
@@ -388,12 +388,12 @@ impl Ui {
 
         // footer
         let fy = py + ph - FOOT_H / 2.0;
-        cv.round_rect(px, py + ph - FOOT_H, pw, 1.0, 0.0, rgba(p.text, 0.08));
-        let quip = self.error.clone().unwrap_or_else(|| self.quip());
-        self.put(cv, px + 18.0, fy, &quip, false, rgba(p.text, 0.8));
-        let hint = "up/down to drift  -  enter to open  -  tab: stars  -  esc to close";
+        let hint = "enter: open  -  tab: stars  -  esc: close";
         let hw = self.t13.width(hint);
         self.put(cv, px + pw - 18.0 - hw, fy, hint, false, rgba(p.text, 0.4));
+        let quip = self.error.clone().unwrap_or_else(|| self.quip());
+        let quip = fit(&mut self.t13, &quip, pw - hw - 52.0); // the room the hint leaves
+        self.put(cv, px + 18.0, fy, &quip, false, rgba(p.text, 0.8));
     }
 
     /// The typed text (or the placeholder) and a caret, inside the search pill.

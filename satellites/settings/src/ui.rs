@@ -427,7 +427,9 @@ fn layout(view: &[(String, Vec<&Row>)], t15: &mut Text, t13: &mut Text, thumb: b
                         w = w.min(inner - label_w - 24.0).max(120.0); // a text field gives way to its label
                     }
                     let crowded = !matches!(r.ctl, Ctl::Path) && label_w + w + 24.0 > inner;
-                    let under = matches!(r.ctl, Ctl::Slider(..) | Ctl::Curve) || (matches!(r.ctl, Ctl::Choice(_)) && w > inner * 0.35) || crowded;
+                    // a field that would squeeze its hint into a sliver goes under the words instead
+                    let squeezed = matches!(r.ctl, Ctl::Path) && inner - w - 16.0 < t13.width(r.hint).min(240.0);
+                    let under = matches!(r.ctl, Ctl::Slider(..) | Ctl::Curve) || (matches!(r.ctl, Ctl::Choice(_)) && w > inner * 0.35) || crowded || squeezed;
                     let words_only = matches!(r.ctl, Ctl::None);
                     let lines = kit::wrap(t13, r.hint, if under || words_only { inner } else { inner - w - 16.0 });
                     let mut rh = if under { 58.0 + h + 12.0 } else { ROW } + 16.0 * (lines.len() - 1) as f32;
@@ -453,10 +455,11 @@ fn layout(view: &[(String, Vec<&Row>)], t15: &mut Text, t13: &mut Text, thumb: b
         let mut ry = top + kit::CARD_HEAD;
         for (k, r) in rows.iter().enumerate() {
             let (under, rh, (w, h), lines) = shapes[i][k].clone();
+            let cy = ry + 58.0 + 16.0 * (lines.len() - 1) as f32; // under every line of the hint
             let ctl_box = if matches!(r.ctl, Ctl::Slider(..)) {
-                (x + INNER + 62.0, ry + 58.0, inner - 62.0, h)
+                (x + INNER + 62.0, cy, inner - 62.0, h)
             } else if under {
-                (x + INNER, ry + 58.0, w, h)
+                (x + INNER, cy, w, h)
             } else {
                 (x + col_w - INNER - w, ry + (ROW - h) / 2.0, w, h)
             };
@@ -609,9 +612,9 @@ impl Ui {
         (((w - self.w) / 2.0).round(), ((h - self.h) / 2.0 + 18.0).round())
     }
 
-    /// The row of page stars across the card's top.
+    /// The row of page stars, on its own line under the title and the search pill.
     fn thread(&self, ox: f32, oy: f32) -> Thread {
-        Thread::new(ox + 200.0, ox + self.w - PAD - PILL_W - 30.0, oy + 40.0, self.pages.len())
+        Thread::new(ox + PAD, ox + self.w - PAD, oy + 82.0, self.pages.len())
     }
 
     pub fn page_count(&self) -> usize {
@@ -917,7 +920,15 @@ impl Ui {
         let mut cv = self.back.clone().expect("made above");
         let names: Vec<&str> = self.pages.iter().map(|p| p.name).collect();
         let (pos, hover) = (if self.searching() { -9.0 } else { self.glide.pos(self.page) }, self.hover); // no big star while searching
-        self.thread(ox, oy).draw(&mut cv, &mut self.t13, &names, pos, hover);
+        // the thread draws the stars; the names go on one baseline here, not bobbing with the wave
+        let thread = self.thread(ox, oy);
+        thread.draw(&mut cv, &mut self.t13, &vec![""; names.len()], pos, hover);
+        for (i, name) in names.iter().enumerate() {
+            let near = (1.0 - (i as f32 - pos).abs()).max(0.0);
+            let lift = if hover == Some(i) { 0.25 } else { 0.0 };
+            let x = thread.star(i).0 - self.t13.width(name) / 2.0;
+            self.t13.draw(&mut cv, x, oy + 118.0, name, rgba(p.text, 0.5 + 0.45 * near + 0.25 * lift));
+        }
 
         let (title, blurb) = if self.searching() {
             let n: usize = view(&self.pages, self.page, &self.query).iter().map(|(_, r)| r.len()).sum();
@@ -926,8 +937,13 @@ impl Ui {
         } else {
             (self.pages[self.page].name, self.pages[self.page].blurb.to_string())
         };
-        self.t22.draw(&mut cv, ox + PAD, oy + 122.0, title, rgba(p.text, 1.0));
-        self.t13.draw(&mut cv, ox + PAD, oy + 146.0, &blurb, rgba(p.text, 0.55));
+        let end = self.t22.draw(&mut cv, ox + PAD, oy + 152.0, title, rgba(p.text, 1.0));
+        // the blurb sits beside the title; a long one takes two lines there
+        let lines = kit::wrap(&mut self.t13, &blurb, ox + self.w - PAD - end - 18.0);
+        let top = oy + 152.0 - 8.0 * (lines.len() - 1) as f32;
+        for (i, line) in lines.iter().enumerate() {
+            self.t13.draw(&mut cv, end + 18.0, top + 16.0 * i as f32, line, rgba(p.text, 0.55));
+        }
         kit::search_pill(&mut cv, &mut self.t15, ox + self.w - PAD - PILL_W, oy + 23.0, &self.query, "find a setting..");
 
         let (cw, bh) = (self.cw() as usize, self.body_h() as usize);

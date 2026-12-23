@@ -298,6 +298,14 @@ struct TextPlan {
     lines: Vec<Vec<Vec<String>>>, // per card, per row: the description wrapped to the card
 }
 
+/// The path as a person would type it: the home directory shown as `~`.
+fn tilde(path: &std::path::Path) -> String {
+    match std::env::var_os("HOME").filter(|h| !h.is_empty()).and_then(|h| path.strip_prefix(h).ok()) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
+}
+
 pub fn keys_path() -> std::path::PathBuf {
     std::path::PathBuf::from(std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into())).join("seiza-keys")
 }
@@ -728,7 +736,7 @@ impl Ui {
         } else {
             match self.extra_index() {
                 Some(i) => (self.extra[i].name().to_string(), self.extra[i].blurb()),
-                None => ("keybinds".to_string(), format!("live from {}: edit it and this updates.", config::path("keys").display())),
+                None => ("keybinds".to_string(), format!("live from {}: edit it and this updates.", tilde(&config::path("keys")))),
             }
         };
         self.t22.draw(&mut cv, ox + PAD, oy + 122.0, &title, rgba(p.text, 1.0));

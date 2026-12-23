@@ -8,6 +8,7 @@ use crate::{
 };
 use seiza_common::{
     draw::{composite, shared_font, Canvas, Text},
+    kit::window_plate,
     palette::{palette, rgba},
 };
 
@@ -152,8 +153,7 @@ impl Ui {
         let p = palette();
         let (px, py, pw, ph) = self.panel();
         let (text, dim) = (rgba(p.text, 1.0), rgba(p.text, 0.55));
-        cv.round_rect(px - 1.0, py - 1.0, pw + 2.0, ph + 2.0, 21.0, rgba(p.star, 0.35));
-        cv.round_rect(px, py, pw, ph, 20.0, rgba(p.panel, 1.0));
+        *cv = window_plate(cv.w, cv.h, (px, py), (pw, ph), FOOT_H + 8.0);
 
         // search pill
         let cy = py + HEAD_H / 2.0;
@@ -216,7 +216,6 @@ impl Ui {
         }
 
         // footer
-        cv.round_rect(px, py + ph - FOOT_H, pw, 1.0, 0.0, rgba(p.text, 0.08));
         let fy = py + ph - FOOT_H / 2.0;
         let note = self.msg.clone().unwrap_or_else(|| format!("{} palettes", self.shown.len()));
         self.put(cv, px + 18.0, fy, &note, false, rgba(p.text, 0.8));
