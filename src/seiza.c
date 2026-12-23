@@ -1037,9 +1037,10 @@ int main(int argc, char *argv[]) {
 	wl_list_remove(&server.outmgr_apply.link);
 	wl_list_remove(&server.outmgr_test.link);
 
-	/* The corner masks hang off the scene; output_destroy (run by the backend below) must not free them twice. */
+	/* The corner masks and closing windows hang off the scene; output_destroy (run by the backend below) must not free them twice. */
 	struct tinywl_output *out;
 	wl_list_for_each(out, &server.outputs, link) {
+		ghosts_forget(out);
 		for (int i = 0; i < 4; i++) {
 			if (out->corner[i]) {
 				wlr_scene_node_destroy(&out->corner[i]->node);
