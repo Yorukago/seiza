@@ -100,12 +100,19 @@ void layer_unmap(struct wl_listener *listener, void *data) {
 	}
 }
 
+/* A menu or tooltip of a layer surface: it has its parent only now, not when xdg-shell announced it. */
+static void layer_new_popup(struct wl_listener *listener, void *data) {
+	struct seiza_layer *sl = wl_container_of(listener, sl, new_popup);
+	popup_add(data, sl->scene->tree);
+}
+
 void layer_destroy(struct wl_listener *listener, void *data) {
 	struct seiza_layer *sl = wl_container_of(listener, sl, destroy);
 	wl_list_remove(&sl->commit.link);
 	wl_list_remove(&sl->map.link);
 	wl_list_remove(&sl->unmap.link);
 	wl_list_remove(&sl->destroy.link);
+	wl_list_remove(&sl->new_popup.link);
 	wl_list_remove(&sl->link);
 	free(sl);
 }
@@ -136,7 +143,10 @@ void server_new_layer_surface(struct wl_listener *listener, void *data) {
 	sl->server = server;
 	sl->surf = ls;
 	sl->scene = wlr_scene_layer_surface_v1_create(server->layers[ls->pending.layer], ls);
-	ls->data = sl->scene->tree; /* popups of this surface attach here */
+	ls->data = sl->scene->tree; /* where popup_unconstrain finds this surface in the scene */
+	ls->surface->data = sl;
+	sl->new_popup.notify = layer_new_popup;
+	wl_signal_add(&ls->events.new_popup, &sl->new_popup);
 	wl_list_insert(&server->layer_surfaces, &sl->link);
 	sl->commit.notify = layer_commit;
 	wl_signal_add(&ls->surface->events.commit, &sl->commit);

@@ -411,6 +411,11 @@ fn ctl_size(ctl: Ctl, t13: &mut Text) -> (f32, f32) {
     }
 }
 
+/// The room around each word of a segmented choice `w` wide: 30, or less where the card is narrow.
+fn segment_pad(opts: &[&str], w: f32, t13: &mut Text) -> f32 {
+    (w - 8.0 - opts.iter().map(|o| t13.width(o)).sum::<f32>()) / opts.len() as f32
+}
+
 /// Deal `view` into columns (as many as are wide enough, in order, each card into the shortest) and place
 /// every row, scrolled by `scroll` pixels. A control sits beside its words; sliders and wide choices go under.
 fn layout(view: &[(String, Vec<&Row>)], t15: &mut Text, t13: &mut Text, thumb: bool, cw: f32, scroll: f32) -> Layout {
@@ -462,7 +467,7 @@ fn layout(view: &[(String, Vec<&Row>)], t15: &mut Text, t13: &mut Text, thumb: b
             let ctl_box = if matches!(r.ctl, Ctl::Slider(..)) {
                 (x + INNER + 62.0, cy, inner - 62.0, h)
             } else if under {
-                (x + INNER, cy, w, h)
+                (x + INNER, cy, w.min(inner), h) // a wide choice gives up segment padding
             } else {
                 (x + col_w - INNER - w, ry + (ROW - h) / 2.0, w, h)
             };
@@ -669,6 +674,11 @@ impl Ui {
         changed
     }
 
+    /// Whether a toggle shows as on. The night light does nothing at zero warmth, so it shows off there.
+    fn is_on(&self, id: &str) -> bool {
+        self.values[id] == "1" && !(id == "night/enabled" && self.values["night/temp"].parse() == Ok(0.0))
+    }
+
     pub fn set(&mut self, id: &'static str, val: String) -> Effect {
         self.values.insert(id, val.clone());
         self.stale = true;
@@ -781,8 +791,9 @@ impl Ui {
                 Ctl::Choice(opts) => {
                     let mut sx = cx + 4.0;
                     let mut pick = opts[opts.len() - 1];
+                    let pad = segment_pad(opts, cw, &mut self.t13);
                     for o in opts {
-                        let sw = self.t13.width(o) + 30.0;
+                        let sw = self.t13.width(o) + pad;
                         if bx < sx + sw {
                             pick = o;
                             break;
@@ -792,7 +803,7 @@ impl Ui {
                     self.set(p.id, pick.to_string())
                 }
                 Ctl::Toggle => {
-                    let on = self.values[p.id] == "1";
+                    let on = self.is_on(p.id);
                     self.knobs.insert(p.id, Instant::now());
                     self.set(p.id, if on { "0" } else { "1" }.into())
                 }
@@ -1054,19 +1065,20 @@ impl Ui {
                 cv.round_rect(cx, cy, cw, ch, ch / 2.0, rgba(p.text, 0.14));
                 cv.round_rect(cx + 1.0, cy + 1.0, cw - 2.0, ch - 2.0, ch / 2.0 - 1.0, rgba(p.sky, 1.0));
                 let mut sx = cx + 4.0;
+                let pad = segment_pad(opts, cw, &mut self.t13);
                 for o in opts {
-                    let sw = self.t13.width(o) + 30.0;
+                    let sw = self.t13.width(o) + pad;
                     let on = *o == val;
                     if on {
                         cv.round_rect(sx, cy + 3.0, sw, ch - 6.0, (ch - 6.0) / 2.0, rgba(p.dust, 1.0));
                     }
-                    self.t13.draw(cv, sx + 15.0, cy + ch / 2.0 + 5.0, o, rgba(p.text, if on { 1.0 } else { 0.7 }));
+                    self.t13.draw(cv, sx + pad / 2.0, cy + ch / 2.0 + 5.0, o, rgba(p.text, if on { 1.0 } else { 0.7 }));
                     sx += sw;
                 }
             }
             Ctl::Toggle => {
                 // k: 0 = off, 1 = on; between them while the knob slides
-                let to = if val == "1" { 1.0 } else { 0.0 };
+                let to = if self.is_on(r.id) { 1.0 } else { 0.0 };
                 let k = self.knobs.get(r.id).map_or(to, |t| {
                     let e = 1.0 - (1.0 - (t.elapsed().as_secs_f32() / KNOB_SECS).min(1.0)).powi(3); // eases out
                     1.0 - to + (to - (1.0 - to)) * e
@@ -1408,6 +1420,21 @@ mod tests {
                 assert!(matches!(ui.press(x, y, w, h, false), Effect::None));
             }
             assert!(!config::path("look").exists(), "nothing was written");
+        });
+    }
+
+    #[test]
+    fn a_narrow_card_keeps_its_choices_inside_and_night_light_reads_off_without_warmth() {
+        with_config(|| {
+            let mut ui = Ui::new();
+            assert!(!ui.is_on("night/enabled"), "no warmth yet");
+            ui.set("night/enabled", "1".into());
+            assert!(ui.is_on("night/enabled"));
+            go_to(&mut ui, "bar");
+            ui.fit(1280.0, 720.0);
+            let lay = ui.lay();
+            let p = lay.rows.iter().find(|p| p.id == "panel/corner").unwrap();
+            assert!(p.ctl_box.0 + p.ctl_box.2 <= p.row.0 + p.row.2 - INNER + 0.01);
         });
     }
 

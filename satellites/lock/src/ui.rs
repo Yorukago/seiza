@@ -49,6 +49,8 @@ fn unit(h: u64, shift: u32) -> f32 {
     ((h >> shift) & 0xFFFF) as f32 / 65535.0
 }
 
+const MAX_STARS: usize = 12; // more than this in the field and they run into a solid bar
+
 /// The soft glow used around the moon and stars: one smooth pass, fading out over four radii.
 fn glow(cv: &mut Canvas, x: f32, y: f32, r: f32, c: Rgba) {
     let reach = r * 4.0;
@@ -252,10 +254,12 @@ impl Ui {
                 x += 1.4;
             }
         }
-        let step = (x1 - x0) / (self.shown_n.max(2.0) - 1.0);
+        // past MAX_STARS the field is full: each new character blooms again in the last place
+        let step = (x1 - x0) / (self.shown_n.clamp(2.0, MAX_STARS as f32) - 1.0);
+        let place = |i: usize| i.min(MAX_STARS - 1);
         let star = |cv: &mut Canvas, i: usize, scale: f32, alpha: f32, rise: f32| {
             let hv = hash(i as u64 * 31 + 5);
-            let r = (8.0 + unit(hv, 0) * 4.0) * scale * (1.0 + 0.06 * (now * 1.3 + i as f32 * 1.7).sin());
+            let r = (8.0 + unit(hv, 0) * 4.0) * scale * (step / 46.0).min(1.0) * (1.0 + 0.06 * (now * 1.3 + i as f32 * 1.7).sin());
             let (x, y) = (x0 + step * i as f32, ly + rise);
             if r > 0.5 {
                 glow(cv, x, y, r, rgba(p.star, 0.7 * alpha));
@@ -263,6 +267,10 @@ impl Ui {
             }
         };
         for (i, &born) in self.births.iter().enumerate() {
+            if i >= MAX_STARS - 1 && i + 1 < self.births.len() {
+                continue; // covered by a newer star in the same place
+            }
+            let i = place(i);
             let age = now - born;
             let wave = if status == Status::Checking { 1.0 + 0.22 * (now * 7.0 - i as f32 * 0.7).sin() } else { 1.0 };
             let rise = 16.0 * (1.0 - (age / 0.3).min(1.0)).powi(2); // pops up from below the line
@@ -283,7 +291,7 @@ impl Ui {
         }
         for &(i, since) in &self.dying {
             let t = 1.0 - (now - since) / 0.25;
-            star(&mut cv, i, t, t, 0.0);
+            star(&mut cv, place(i), t, t, 0.0);
         }
         if typed == 0 {
             for i in 0..3 {

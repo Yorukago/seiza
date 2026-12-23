@@ -40,9 +40,10 @@ void xdg_toplevel_map(struct wl_listener *listener, void *data) {
 		frames_all(toplevel->server);
 	}
 	layout_toplevel(toplevel); /* it is on screen from now on: show it, frame and all */
-	if (toplevel->xdg_toplevel && toplevel->xdg_toplevel->requested.fullscreen) { /* asked for before it could be answered */
+	/* asked for before it could be answered */
+	if (toplevel->xsurface ? toplevel->xsurface->fullscreen : toplevel->xdg_toplevel->requested.fullscreen) {
 		toplevel_set_mode(toplevel, 2);
-		wlr_xdg_toplevel_set_fullscreen(toplevel->xdg_toplevel, true);
+		tl_set_fullscreen(toplevel, true);
 	}
 	toplevel->hidden = false;
 	if (tl_scratch(toplevel)) {
@@ -351,16 +352,56 @@ void server_new_xdg_toplevel(struct wl_listener *listener, void *data) {
 
 /* ---- SEIZA session lock ---- */
 
+/* Keep a popup on the screen its parent is on: flip, slide or shrink it as its positioner allows. */
+static void popup_unconstrain(struct wlr_xdg_popup *xdg_popup) {
+	struct wlr_surface *root = xdg_popup->parent;
+	struct wlr_xdg_surface *xs;
+	while ((xs = wlr_xdg_surface_try_from_wlr_surface(root)) && xs->role == WLR_XDG_SURFACE_ROLE_POPUP && xs->popup) {
+		root = xs->popup->parent;
+	}
+	struct wlr_layer_surface_v1 *ls = wlr_layer_surface_v1_try_from_wlr_surface(root);
+	struct wlr_scene_tree *tree = ls ? ls->data : xs ? xs->data : NULL;
+	if (!tree) {
+		return;
+	}
+	int x, y;
+	wlr_scene_node_coords(&tree->node, &x, &y);
+	struct wlr_box box, geo = {0};
+	double z = 1.0;
+	if (ls) { /* a bar menu: anywhere on the monitor */
+		wlr_output_layout_get_box(((struct seiza_layer *)ls->surface->data)->server->output_layout, ls->output, &box);
+	} else { /* a window's menu: not under the bar, unless the window covers it */
+		struct tinywl_toplevel *tl = tree->node.data;
+		if (!tl->home) {
+			return;
+		}
+		if (tl->mode == 2 || !tl->home->usable.width) {
+			output_box(tl->home, &box);
+		} else {
+			box = tl->home->usable;
+		}
+		geo = xs->geometry;
+		z = tl->home->cam.zoom;
+	}
+	/* wlroots wants the box in the root surface's own coordinates */
+	box = (struct wlr_box){geo.x + lround((box.x - x) / z), geo.y + lround((box.y - y) / z),
+		lround(box.width / z), lround(box.height / z)};
+	wlr_xdg_popup_unconstrain_from_box(xdg_popup, &box);
+}
+
+static void xdg_popup_reposition(struct wl_listener *listener, void *data) {
+	struct tinywl_popup *popup = wl_container_of(listener, popup, reposition);
+	popup_unconstrain(popup->xdg_popup); /* wlroots sends the configure */
+}
+
 void xdg_popup_commit(struct wl_listener *listener, void *data) {
 	/* Called when a new surface state is committed. */
 	struct tinywl_popup *popup = wl_container_of(listener, popup, commit);
 
 	if (popup->xdg_popup->base->initial_commit) {
 		/* When an xdg_surface performs an initial commit, the compositor must
-		 * reply with a configure so the client can map the surface.
-		 * tinywl sends an empty configure. A more sophisticated compositor
-		 * might change an xdg_popup's geometry to ensure it's not positioned
-		 * off-screen, for example. */
+		 * reply with a configure so the client can map the surface. */
+		popup_unconstrain(popup->xdg_popup);
 		wlr_xdg_surface_schedule_configure(popup->xdg_popup->base);
 	}
 }
@@ -371,32 +412,20 @@ void xdg_popup_destroy(struct wl_listener *listener, void *data) {
 
 	wl_list_remove(&popup->commit.link);
 	wl_list_remove(&popup->destroy.link);
+	wl_list_remove(&popup->reposition.link);
 
 	free(popup);
 }
 
-void server_new_xdg_popup(struct wl_listener *listener, void *data) {
-	/* This event is raised when a client creates a new popup. */
-	struct wlr_xdg_popup *xdg_popup = data;
-
+/* We must add xdg popups to the scene graph so they get rendered: they hang off the scene node of their
+ * parent (set as the user data of xdg surfaces, and of layer surfaces for menus and tooltips). */
+void popup_add(struct wlr_xdg_popup *xdg_popup, struct wlr_scene_tree *parent_tree) {
 	struct tinywl_popup *popup = calloc(1, sizeof(*popup));
 	if (!popup) {
 		wlr_xdg_popup_destroy(xdg_popup);
 		return;
 	}
 	popup->xdg_popup = xdg_popup;
-
-	/* We must add xdg popups to the scene graph so they get rendered: they hang off the scene
-	 * node of their parent (set as the user data of xdg surfaces, and of layer surfaces for menus
-	 * and tooltips). A client can send a popup with no parent: refuse it rather than abort. */
-	struct wlr_xdg_surface *parent = xdg_popup->parent ? wlr_xdg_surface_try_from_wlr_surface(xdg_popup->parent) : NULL;
-	struct wlr_layer_surface_v1 *lparent = xdg_popup->parent ? wlr_layer_surface_v1_try_from_wlr_surface(xdg_popup->parent) : NULL;
-	struct wlr_scene_tree *parent_tree = parent ? parent->data : lparent ? lparent->data : NULL;
-	if (!parent_tree) {
-		free(popup);
-		wlr_xdg_popup_destroy(xdg_popup);
-		return;
-	}
 	xdg_popup->base->data = wlr_scene_xdg_surface_create(parent_tree, xdg_popup->base);
 
 	popup->commit.notify = xdg_popup_commit;
@@ -404,4 +433,21 @@ void server_new_xdg_popup(struct wl_listener *listener, void *data) {
 
 	popup->destroy.notify = xdg_popup_destroy;
 	wl_signal_add(&xdg_popup->events.destroy, &popup->destroy);
+	popup->reposition.notify = xdg_popup_reposition;
+	wl_signal_add(&xdg_popup->events.reposition, &popup->reposition);
+}
+
+void server_new_xdg_popup(struct wl_listener *listener, void *data) {
+	/* This event is raised when a client creates a new popup. */
+	struct wlr_xdg_popup *xdg_popup = data;
+	/* No parent yet: a layer surface is about to adopt it (layer_new_popup). Destroying it here would crash. */
+	if (!xdg_popup->parent) {
+		return;
+	}
+	struct wlr_xdg_surface *parent = wlr_xdg_surface_try_from_wlr_surface(xdg_popup->parent);
+	if (!parent || !parent->data) {
+		wlr_xdg_popup_destroy(xdg_popup);
+		return;
+	}
+	popup_add(xdg_popup, parent->data);
 }

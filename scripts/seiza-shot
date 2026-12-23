@@ -2,6 +2,7 @@
 # seiza-shot [area|screen|window]: grim (+ slurp) -> ~/Pictures/Screenshots, also on the clipboard.
 # seiza-shot text: select a region, the text in it goes to the clipboard (tesseract).
 # seiza-shot record [area|screen]: wf-recorder -> ~/Videos/Recordings; run it again to stop.
+slurp() { command slurp -b 0C0A1299 -c E9D48FFF -s 00000000 -B 2A215066 -w 2 "$@"; } # the sky and star colours
 if [ "$1" = record ]; then
 	pidf="${XDG_RUNTIME_DIR:-/tmp}/seiza-record.pid"
 	if [ -f "$pidf" ] && kill -0 "$(cat "$pidf")" 2>/dev/null; then

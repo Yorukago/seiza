@@ -10,7 +10,7 @@ use seiza_common::{
 pub const CW: f32 = 480.0;
 const PAD: f32 = 32.0;
 const FIELD_H: f32 = 40.0;
-const MAX_STARS: usize = 24;
+const MAX_STARS: usize = 22; // as many as the field holds
 
 pub struct Ui {
     t22: Text,

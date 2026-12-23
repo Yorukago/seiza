@@ -468,6 +468,18 @@ impl PassUi {
 
         let (lw, bh) = (self.list_w(), self.body_h());
         if !self.unlocked {
+            if !self.vault.exists() {
+                let home = std::env::var("HOME").unwrap_or_default();
+                let path = self.vault.display().to_string();
+                let path = path.strip_prefix(&home).filter(|_| !home.is_empty()).map_or_else(|| path.clone(), |rest| format!("~{rest}"));
+                Self::put(&mut self.t17, 17.0, cv, px + 40.0, py + HEAD_H + 50.0, "no vault yet..", dim);
+                for (i, line) in ["make a KeePass (.kdbx) database with a password, save it as", path.as_str()].into_iter().enumerate() {
+                    let line = fit(&mut self.t13, line, pw - 80.0);
+                    Self::put(&mut self.t13, 13.0, cv, px + 40.0, py + HEAD_H + 84.0 + 20.0 * i as f32, &line, dim);
+                }
+                Self::put(&mut self.t13, 13.0, cv, px + 24.0, py + ph - FOOT_H / 2.0, "esc: close", rgba(p.text, 0.45));
+                return;
+            }
             let msg = self.error.clone().unwrap_or_else(|| "unlock the vault to see your logins".into());
             let c = if self.error.is_some() { rgba(p.pink, 1.0) } else { dim };
             let label = fit(&mut self.t17, &msg, pw - 80.0);

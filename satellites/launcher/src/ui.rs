@@ -388,7 +388,8 @@ impl Ui {
 
         // footer
         let fy = py + ph - FOOT_H / 2.0;
-        let hint = "enter: open  -  tab: stars  -  esc: close";
+        // in the lists drawn here `picker` means the window switcher, where Tab steps and letting go picks
+        let hint = if self.picker { "tab: next  -  release: open  -  esc: close" } else { "enter: open  -  tab: stars  -  esc: close" };
         let hw = self.t13.width(hint);
         self.put(cv, px + pw - 18.0 - hw, fy, hint, false, rgba(p.text, 0.4));
         let quip = self.error.clone().unwrap_or_else(|| self.quip());

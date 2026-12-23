@@ -310,13 +310,14 @@ struct seiza_layer {
 	struct tinywl_server *server;
 	struct wlr_layer_surface_v1 *surf;
 	struct wlr_scene_layer_surface_v1 *scene;
-	struct wl_listener commit, map, unmap, destroy;
+	struct wl_listener commit, map, unmap, destroy, new_popup;
 };
 
 struct tinywl_popup {
 	struct wlr_xdg_popup *xdg_popup;
 	struct wl_listener commit;
 	struct wl_listener destroy;
+	struct wl_listener reposition;
 };
 
 struct tinywl_pointer { /* a libinput mouse or touchpad, kept so input { } changes reach it while plugged in */
@@ -560,6 +561,7 @@ void server_new_xdg_toplevel(struct wl_listener *listener, void *data);
 void xdg_popup_commit(struct wl_listener *listener, void *data);
 void xdg_popup_destroy(struct wl_listener *listener, void *data);
 void server_new_xdg_popup(struct wl_listener *listener, void *data);
+void popup_add(struct wlr_xdg_popup *xdg_popup, struct wlr_scene_tree *parent_tree);
 
 double mono_s(void);
 void rules_apply(struct tinywl_toplevel *tl);

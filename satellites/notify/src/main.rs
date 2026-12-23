@@ -65,34 +65,88 @@ enum Msg {
     Close(u32),
 }
 
-/// Words wrapped greedily into at most `lines` lines of `max_w` pixels; the last line ends in "…" if cut.
+/// Words wrapped greedily into at most `lines` lines of `max_w` pixels, keeping the text's own line breaks;
+/// a line ends in "…" where something was cut.
 fn fit(t: &mut Text, s: &str, max_w: f32, lines: usize) -> Vec<String> {
     let mut out: Vec<String> = vec![];
-    let mut cur = String::new();
-    for word in s.split_whitespace() {
-        let next = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
-        if t.width(&next) <= max_w || cur.is_empty() {
-            cur = next;
-        } else {
-            out.push(std::mem::replace(&mut cur, word.to_string()));
+    for para in s.lines() {
+        let mut cur = String::new();
+        for word in para.split_whitespace() {
+            let next = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
+            if t.width(&next) <= max_w || cur.is_empty() {
+                cur = next;
+            } else {
+                out.push(std::mem::replace(&mut cur, word.to_string()));
+            }
         }
-    }
-    if !cur.is_empty() {
-        out.push(cur);
+        if !cur.is_empty() {
+            out.push(cur);
+        }
     }
     let cut = out.len() > lines;
     out.truncate(lines);
     for (i, l) in out.iter_mut().enumerate() {
-        let last_cut = cut && i + 1 == lines;
-        while t.width(l) + if last_cut { 10.0 } else { 0.0 } > max_w && l.chars().count() > 1 {
-            l.pop(); // a word wider than the toast, or room for the "…"
-            *l = l.trim_end().to_string();
-        }
-        if last_cut {
+        if (cut && i + 1 == lines) || t.width(l) > max_w {
+            while t.width(&format!("{l}…")) > max_w && l.pop().is_some() {}
+            l.truncate(l.trim_end().len());
             l.push('…');
         }
     }
     out
+}
+
+/// A notification body as plain text: the markup apps send (<b>, <i>, <u>, <a>, <img>, <br>) is dropped
+/// and entities are decoded. Anything else with a "<" or "&" is left as written.
+fn plain(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(at) = rest.find(['<', '&']) {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let end = if rest.starts_with('<') { '>' } else { ';' };
+        let token = rest.find(end).map(|n| &rest[1..n]);
+        let decoded = token.and_then(|tok| if end == '>' { tag(tok) } else { entity(tok) });
+        match (token, decoded) {
+            (Some(tok), Some(d)) => {
+                out.push_str(&d);
+                rest = &rest[tok.len() + 2..];
+            }
+            _ => {
+                out.push_str(&rest[..1]);
+                rest = &rest[1..];
+            }
+        }
+    }
+    out + rest
+}
+
+/// What a known tag leaves behind.
+fn tag(t: &str) -> Option<String> {
+    let name = t.trim_start_matches('/').split([' ', '/']).next()?.to_ascii_lowercase();
+    match name.as_str() {
+        "br" => Some("\n".into()),
+        "b" | "i" | "u" | "a" | "img" => Some(String::new()),
+        _ => None,
+    }
+}
+
+fn entity(e: &str) -> Option<String> {
+    let c = match e {
+        "amp" => '&',
+        "lt" => '<',
+        "gt" => '>',
+        "quot" => '"',
+        "apos" => '\'',
+        _ => {
+            let n = e.strip_prefix('#')?;
+            let n = match n.strip_prefix(['x', 'X']) {
+                Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+                None => n.parse().ok()?,
+            };
+            char::from_u32(n)?
+        }
+    };
+    Some(c.into())
 }
 
 /// Fade the rows y0..y1 of the canvas to `k` (0..=1); the pixels are premultiplied ARGB.
@@ -187,14 +241,15 @@ fn render(toasts: &[Toast], now: Instant, hover: Option<u32>, fonts: &mut Fonts)
         let accent = if t.critical { p.pink } else { p.star };
         cv.sparkle(22.0, y + 24.0, 8.0, rgba(accent, 1.0));
         let (x, tw) = (44.0, W as f32 - 44.0 - 18.0);
-        let app = t.app.to_lowercase();
+        let when = ago(age as u64);
+        let when_x = W as f32 - 52.0 - small.width(&when);
+        let oops_w = if t.critical { small.width("oops..") + 8.0 } else { 0.0 };
+        let app = seiza_common::draw::fit(small, &t.app.to_lowercase(), when_x - 8.0 - x - oops_w);
         let app_w = small.width(&app);
         small.draw(&mut cv, x, y + 28.0, &app, rgba(p.text, 0.5));
         if t.critical {
             small.draw(&mut cv, x + app_w + 8.0, y + 28.0, "oops..", rgba(accent, 0.85));
         }
-        let when = ago(age as u64);
-        let when_x = W as f32 - 52.0 - small.width(&when);
         small.draw(&mut cv, when_x, y + 28.0, &when, rgba(p.text, 0.45));
         let (bx, by, bw, bh) = close_box(y);
         let (cx, cy, over) = (bx + bw / 2.0, by + bh / 2.0, hover == Some(t.id));
@@ -429,7 +484,7 @@ impl Server {
         let critical = hints.get("urgency").and_then(|v| u8::try_from(v).ok()) == Some(2);
         // -1 = the daemon's choice, 0 = never expires (capped at 30 s, so a forgotten one cannot pile up)
         let ttl = Duration::from_millis(match timeout { t if t > 0 => t as u64, 0 => 30_000, _ if critical => 15_000, _ => 6_000 });
-        self.send(Msg::Show(Toast { id, app: app.into(), summary: summary.into(), body: body.into(), critical, born: Instant::now(), ttl }));
+        self.send(Msg::Show(Toast { id, app: app.into(), summary: summary.into(), body: plain(body), critical, born: Instant::now(), ttl }));
         id
     }
 
@@ -563,6 +618,20 @@ mod tests {
         assert!(lines.iter().all(|l| t.width(l) <= 120.0));
         assert_eq!(fit(&mut t, "short", 120.0, 2), ["short"]);
         assert!(fit(&mut t, "", 120.0, 2).is_empty());
+    }
+
+    #[test]
+    fn one_long_word_and_line_breaks() {
+        let mut t = Text::new(shared_font(), 13.0);
+        let long = fit(&mut t, &"x".repeat(100), 120.0, 1);
+        assert!(long[0].ends_with('…') && t.width(&long[0]) <= 120.0);
+        assert_eq!(fit(&mut t, "one\n\ntwo", 120.0, 2), ["one", "two"]);
+    }
+
+    #[test]
+    fn markup_is_dropped_and_entities_decoded() {
+        assert_eq!(plain("<b>bold</b> <a href=\"u\">link</a><br/>&amp; &#233;"), "bold link\n& é");
+        assert_eq!(plain("a < b > c & d; &lt;b&gt; é <é>"), "a < b > c & d; <b> é <é>");
     }
 
     fn toast(id: u32, body: &str) -> Toast {
