@@ -1,6 +1,5 @@
-//! seiza-carousel: the constellation view. A film strip with a card for each constellation,
-//! the one you are in in the middle; click a star (or press Enter) to go into it, or make a
-//! new constellation on the last card. Left and right (or the arrows, or the wheel) look around.
+//! seiza-carousel: the constellation view. A card for each constellation; click a star (or press Enter) to go into it, or make a
+//! new constellation on the last card. The arrows (or the wheel) look around.
 //! `seiza-carousel --dump out.ppm [demo]` draws one frame to a file.
 mod ui;
 
@@ -133,6 +132,8 @@ impl Carousel {
             Keysym::Escape => self.close(),
             Keysym::Left => self.ui.step(-1),
             Keysym::Right => self.ui.step(1),
+            Keysym::Up => self.ui.step_row(-1),
+            Keysym::Down => self.ui.step_row(1),
             Keysym::Home => self.ui.select(0),
             Keysym::End => self.ui.select(usize::MAX),
             Keysym::BackSpace => self.ui.backspace(),
@@ -153,7 +154,6 @@ impl Carousel {
             return;
         }
         let (e, moving) = self.visibility();
-        let moving = moving || self.ui.sliding();
         if self.exit || !(self.dirty || moving || e != self.shown) {
             return;
         }
