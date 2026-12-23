@@ -1,4 +1,5 @@
 /* SEIZA: the compositor. */
+#include <limits.h>
 #include "seiza.h"
 
 /* SEIZA window frame: a rounded plate behind the window (only its rim shows)
@@ -698,7 +699,37 @@ static void server_new_shortcuts_inhibitor(struct wl_listener *listener, void *d
 	wlr_keyboard_shortcuts_inhibitor_v1_activate(data); /* every request is granted; it only holds while focused */
 }
 
+/* The satellites and seiza-conf are started by name: find them next to this binary when the PATH a display manager
+ * gave us lacks that directory. Appended, so nothing already on the PATH is overruled. */
+static void path_add_own_dir(void) {
+	char self[PATH_MAX];
+	ssize_t n = readlink("/proc/self/exe", self, sizeof(self) - 1);
+	if (n <= 0) {
+		return;
+	}
+	self[n] = '\0';
+	char *slash = strrchr(self, '/');
+	if (!slash) {
+		return;
+	}
+	*slash = '\0';
+	const char *path = getenv("PATH") ? getenv("PATH") : "/usr/local/bin:/usr/bin";
+	size_t len = strlen(self);
+	for (const char *p = path; p; p = strchr(p, ':') ? strchr(p, ':') + 1 : NULL) {
+		if (!strncmp(p, self, len) && (p[len] == ':' || p[len] == '\0')) {
+			return;
+		}
+	}
+	char *joined = malloc(strlen(path) + len + 2);
+	if (joined) {
+		sprintf(joined, "%s:%s", path, self);
+		setenv("PATH", joined, 1);
+		free(joined);
+	}
+}
+
 int main(int argc, char *argv[]) {
+	path_add_own_dir();
 	/* `seiza validate` checks ~/.config/seiza/seiza.kdl; it needs no running compositor. */
 	if (argc == 2 && !strcmp(argv[1], "validate")) {
 		execlp("seiza-conf", "seiza-conf", "check", (char *)NULL);

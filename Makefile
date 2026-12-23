@@ -5,12 +5,21 @@
 #   make test   run the satellites' unit tests (cargo test)
 #   make check   build the compositor, run the unit tests and clippy: run it before you push
 #   make install   seiza + the satellites (starfield wallpaper, bar, session menu, launcher, lock screen, widgets, settings, constellation editor, constellation view) into $(PREFIX)/bin; Seiza autostarts them
+#   make DESTDIR=pkg PREFIX=/usr install   the same, system wide, for packaging
 #   make install-session   list Seiza as a session in SDDM/GDM (asks for sudo: it writes /usr/share/wayland-sessions)
 #   seiza-update   (installed by make install) rebuild, install and restart the satellites from inside the session
 
 PKGS    := wlroots-0.20 libinput scenefx-0.5 wayland-server xkbcommon xcb xcb-icccm xcb-ewmh
-CFLAGS  := -O2 -g -Wall -DWLR_USE_UNSTABLE -Isrc $(shell pkg-config --cflags $(PKGS))
-LDLIBS  := $(shell pkg-config --libs $(PKGS))
+PKG_CONFIG ?= pkg-config
+CFLAGS  ?= -O2 -g -Wall
+# what the build cannot do without, kept apart so a packager's CFLAGS do not replace it
+SEIZA_CFLAGS := -DWLR_USE_UNSTABLE -Isrc $(shell $(PKG_CONFIG) --cflags $(PKGS))
+LDLIBS  := $(shell $(PKG_CONFIG) --libs $(PKGS))
+XDG_SHELL_XML = $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols)/stable/xdg-shell/xdg-shell.xml
+
+CARGOFLAGS ?= --locked
+export CARGO_TARGET_DIR ?= $(CURDIR)/satellites/target
+RELEASE = $(CARGO_TARGET_DIR)/release
 
 # Modules the tests link against (everything except the compositor and socket glue).
 # Everything the compositor links.
@@ -24,7 +33,7 @@ src/figures-builtin.h: $(wildcard figures/*.fig) scripts/gen-figures.sh
 
 # Protocol header generated from the xdg-shell XML (seiza.c includes it).
 src/xdg-shell-protocol.h:
-	wayland-scanner server-header /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml $@
+	wayland-scanner server-header $(XDG_SHELL_XML) $@
 
 # Vendored (protocols/): wlr-protocols is not installed everywhere. wlroots' layer-shell header includes the result.
 src/wlr-layer-shell-unstable-v1-protocol.h: protocols/wlr-layer-shell-unstable-v1.xml
@@ -35,7 +44,7 @@ src/wlr-output-power-management-unstable-v1-protocol.h: protocols/wlr-output-pow
 	wayland-scanner server-header $< $@
 
 seiza: $(ALL_SRC) $(wildcard src/*.h) src/figures-builtin.h src/xdg-shell-protocol.h src/wlr-layer-shell-unstable-v1-protocol.h src/wlr-output-power-management-unstable-v1-protocol.h
-	$(CC) $(CFLAGS) $(ALL_SRC) -o $@ $(LDLIBS)
+	$(CC) $(CPPFLAGS) $(SEIZA_CFLAGS) $(CFLAGS) $(LDFLAGS) $(ALL_SRC) -o $@ $(LDLIBS)
 
 # The nested compositor doesn't inherit Hyprland's keyboard layout, so pass it
 # in (xkbcommon reads XKB_DEFAULT_*). Override with: make run LAYOUT=us
@@ -54,46 +63,62 @@ test:
 check: seiza test
 	cargo clippy --quiet --manifest-path satellites/Cargo.toml --all-targets -- -D warnings
 
-PREFIX ?= $(HOME)/.local
+satellites:
+	cargo build --release $(CARGOFLAGS) --manifest-path satellites/Cargo.toml
 
-install: seiza
-	cargo build --release --manifest-path satellites/Cargo.toml
-	install -Dm755 seiza $(PREFIX)/bin/seiza
-	ln -sf seiza $(PREFIX)/bin/seizactl
-	install -Dm755 satellites/target/release/seiza-starfield $(PREFIX)/bin/seiza-starfield
-	install -Dm755 satellites/target/release/seiza-bar $(PREFIX)/bin/seiza-bar
-	install -Dm755 satellites/target/release/seiza-session $(PREFIX)/bin/seiza-session
-	install -Dm755 satellites/target/release/seiza-launcher $(PREFIX)/bin/seiza-launcher
-	install -Dm755 satellites/target/release/seiza-lock $(PREFIX)/bin/seiza-lock
-	install -Dm755 satellites/target/release/seiza-widgets $(PREFIX)/bin/seiza-widgets
-	install -Dm755 satellites/target/release/seiza-osd $(PREFIX)/bin/seiza-osd
-	install -Dm755 satellites/target/release/seiza-notify $(PREFIX)/bin/seiza-notify
-	install -Dm755 satellites/target/release/seiza-panel $(PREFIX)/bin/seiza-panel
-	install -Dm755 satellites/target/release/seiza-diary $(PREFIX)/bin/seiza-diary
-	install -Dm644 scripts/seiza-diary.desktop $(PREFIX)/share/applications/seiza-diary.desktop
-	install -Dm755 satellites/target/release/seiza-settings $(PREFIX)/bin/seiza-settings
-	install -Dm644 scripts/seiza-settings.desktop $(PREFIX)/share/applications/seiza-settings.desktop
-	install -Dm755 satellites/target/release/seiza-constellations $(PREFIX)/bin/seiza-constellations
-	install -Dm755 satellites/target/release/seiza-carousel $(PREFIX)/bin/seiza-carousel
-	install -Dm755 satellites/target/release/seiza-conf $(PREFIX)/bin/seiza-conf
-	install -Dm755 satellites/target/release/seiza-help $(PREFIX)/bin/seiza-help
-	install -Dm644 scripts/seiza-help.desktop $(PREFIX)/share/applications/seiza-help.desktop
-	install -Dm755 satellites/target/release/seiza-wonder $(PREFIX)/bin/seiza-wonder
-	install -Dm644 scripts/seiza-wonder.desktop $(PREFIX)/share/applications/seiza-wonder.desktop
-	install -Dm755 satellites/target/release/seiza-hh $(PREFIX)/bin/seiza-hh
-	install -Dm755 satellites/target/release/seiza-sleep $(PREFIX)/bin/seiza-sleep
-	install -Dm755 satellites/target/release/seiza-polkit $(PREFIX)/bin/seiza-polkit
+PREFIX ?= $(HOME)/.local
+SYSCONFDIR ?= /etc
+BIN = $(DESTDIR)$(PREFIX)/bin
+SHARE = $(DESTDIR)$(PREFIX)/share
+# an install under your home sets up your own config; anything else is system wide, for every user
+HOME_INSTALL = $(if $(DESTDIR),,$(filter $(HOME)/%,$(abspath $(PREFIX))/))
+
+install: seiza satellites
+	install -Dm755 seiza $(BIN)/seiza
+	ln -sf seiza $(BIN)/seizactl
+	install -Dm755 $(RELEASE)/seiza-starfield $(BIN)/seiza-starfield
+	install -Dm755 $(RELEASE)/seiza-bar $(BIN)/seiza-bar
+	install -Dm755 $(RELEASE)/seiza-session $(BIN)/seiza-session
+	install -Dm755 $(RELEASE)/seiza-launcher $(BIN)/seiza-launcher
+	install -Dm755 $(RELEASE)/seiza-lock $(BIN)/seiza-lock
+	install -Dm755 $(RELEASE)/seiza-widgets $(BIN)/seiza-widgets
+	install -Dm755 $(RELEASE)/seiza-osd $(BIN)/seiza-osd
+	install -Dm755 $(RELEASE)/seiza-notify $(BIN)/seiza-notify
+	install -Dm755 $(RELEASE)/seiza-panel $(BIN)/seiza-panel
+	install -Dm755 $(RELEASE)/seiza-diary $(BIN)/seiza-diary
+	install -Dm644 scripts/seiza-diary.desktop $(SHARE)/applications/seiza-diary.desktop
+	install -Dm755 $(RELEASE)/seiza-settings $(BIN)/seiza-settings
+	install -Dm644 scripts/seiza-settings.desktop $(SHARE)/applications/seiza-settings.desktop
+	install -Dm755 $(RELEASE)/seiza-constellations $(BIN)/seiza-constellations
+	install -Dm755 $(RELEASE)/seiza-carousel $(BIN)/seiza-carousel
+	install -Dm755 $(RELEASE)/seiza-conf $(BIN)/seiza-conf
+	install -Dm755 $(RELEASE)/seiza-help $(BIN)/seiza-help
+	install -Dm644 scripts/seiza-help.desktop $(SHARE)/applications/seiza-help.desktop
+	install -Dm755 $(RELEASE)/seiza-wonder $(BIN)/seiza-wonder
+	install -Dm644 scripts/seiza-wonder.desktop $(SHARE)/applications/seiza-wonder.desktop
+	install -Dm755 $(RELEASE)/seiza-hh $(BIN)/seiza-hh
+	install -Dm755 $(RELEASE)/seiza-sleep $(BIN)/seiza-sleep
+	install -Dm755 $(RELEASE)/seiza-polkit $(BIN)/seiza-polkit
+ifneq ($(HOME_INSTALL),)
 	install -Dm644 portals/seiza-portals.conf $(HOME)/.config/xdg-desktop-portal/seiza-portals.conf
 	test -e $(HOME)/.config/xdg-desktop-portal-wlr/config || install -Dm644 portals/xdpw.conf $(HOME)/.config/xdg-desktop-portal-wlr/config
-	install -Dm755 scripts/seiza-update $(PREFIX)/bin/seiza-update
-	mkdir -p $(PREFIX)/share/seiza && echo '$(CURDIR)' > $(PREFIX)/share/seiza/source
-	install -Dm755 scripts/seiza-shot $(PREFIX)/bin/seiza-shot
-	install -Dm755 scripts/seiza-pick $(PREFIX)/bin/seiza-pick
-	install -Dm755 scripts/seiza-doctor $(PREFIX)/bin/seiza-doctor
-	install -Dm755 scripts/seiza-wallpaper $(PREFIX)/bin/seiza-wallpaper
-	install -Dm755 scripts/seiza-clip-store $(PREFIX)/bin/seiza-clip-store
-	install -Dm644 scripts/wallust/wallust.toml $(PREFIX)/share/seiza/wallust/wallust.toml
-	install -Dm644 scripts/wallust/templates/seiza-palette $(PREFIX)/share/seiza/wallust/templates/seiza-palette
+	install -Dm755 scripts/seiza-update $(BIN)/seiza-update
+	mkdir -p $(SHARE)/seiza && echo '$(CURDIR)' > $(SHARE)/seiza/source
+else
+	install -Dm644 portals/seiza-portals.conf $(SHARE)/xdg-desktop-portal/seiza-portals.conf
+	install -Dm644 portals/xdpw.conf $(DESTDIR)$(SYSCONFDIR)/xdg/xdg-desktop-portal-wlr/seiza
+	install -d $(SHARE)/wayland-sessions
+	sed 's|@BIN@|$(PREFIX)/bin|' scripts/seiza.desktop.in > $(SHARE)/wayland-sessions/seiza.desktop
+	install -Dm644 LICENSE $(SHARE)/licenses/seiza/LICENSE
+	install -Dm644 satellites/diary/fonts/OFL.txt $(SHARE)/licenses/seiza/OFL.txt
+endif
+	install -Dm755 scripts/seiza-shot $(BIN)/seiza-shot
+	install -Dm755 scripts/seiza-pick $(BIN)/seiza-pick
+	install -Dm755 scripts/seiza-doctor $(BIN)/seiza-doctor
+	install -Dm755 scripts/seiza-wallpaper $(BIN)/seiza-wallpaper
+	install -Dm755 scripts/seiza-clip-store $(BIN)/seiza-clip-store
+	install -Dm644 scripts/wallust/wallust.toml $(SHARE)/seiza/wallust/wallust.toml
+	install -Dm644 scripts/wallust/templates/seiza-palette $(SHARE)/seiza/wallust/templates/seiza-palette
 
 # The session entry names the installed binary by its full path, since a display manager's PATH may not have $(PREFIX)/bin.
 install-session:
@@ -102,4 +127,4 @@ install-session:
 clean:
 	rm -f seiza src/figures-builtin.h src/xdg-shell-protocol.h src/wlr-layer-shell-unstable-v1-protocol.h
 
-.PHONY: all run clipboard test check install install-session clean
+.PHONY: all satellites run clipboard test check install install-session clean
