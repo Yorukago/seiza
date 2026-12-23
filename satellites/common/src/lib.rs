@@ -28,6 +28,7 @@ pub struct Star {
     pub x: f64,
     pub y: f64,
     pub windows: u64,
+    pub rgb: [f32; 3], // the colour its overview marker is drawn in
 }
 
 /// One state line from `seiza subscribe`. On screen, a world point is at
@@ -88,6 +89,7 @@ impl State {
                     x: num(&s["x"], 0.0),
                     y: num(&s["y"], 0.0),
                     windows: s["windows"].as_u64().unwrap_or(0),
+                    rgb: std::array::from_fn(|i| num(&s["rgb"][i], 1.0) as f32),
                 })
                 .collect(),
             links: v["links"].as_array().map_or(vec![], |l| l.iter().filter_map(|p| Some((p[0].as_u64()? as usize, p[1].as_u64()? as usize))).collect()),
@@ -105,9 +107,8 @@ impl State {
     }
 }
 
-/// Star colors, in creation order: the same palette the compositor draws its
-/// overview markers with, so satellites can match them. Gold, ice and cream:
-/// pink and crimson are kept for tiny moments.
+/// Gold, ice and cream star colors for the sky's own decoration and the session menu. The overview markers'
+/// colors come from the compositor, in `Star::rgb`.
 pub const STAR_COLORS: [[f32; 3]; 6] = [
     [0.914, 0.831, 0.561], // seiza gold
     [0.663, 0.847, 0.961], // seiza ice
@@ -183,10 +184,11 @@ mod tests {
 
     #[test]
     fn parses_a_state_line() {
-        let st = State::parse(r#"{"constellation":"default","current":"star 0","overview":false,"zoom":1.0000,"cam":[0.0,-3.5],"screen":[1920,1080],"stars":[{"name":"star 0","x":960,"y":540,"w":1920,"h":1080,"windows":2}]}"#).unwrap();
+        let st = State::parse(r#"{"constellation":"default","current":"star 0","overview":false,"zoom":1.0000,"cam":[0.0,-3.5],"screen":[1920,1080],"stars":[{"name":"star 0","x":960,"y":540,"w":1920,"h":1080,"windows":2,"rgb":[0.95,0.6,0.9]}]}"#).unwrap();
         assert_eq!(st.constellation, "default");
         assert_eq!(st.cam, (0.0, -3.5));
         assert_eq!(st.stars[0].windows, 2);
+        assert_eq!(st.stars[0].rgb, [0.95, 0.6, 0.9]);
         assert!(st.links.is_empty(), "an older stream without links still parses");
         let st = State::parse(r#"{"constellation":"c","stars":[{"name":"a","x":0,"y":0},{"name":"b","x":1,"y":1}],"links":[[0,1],[1,0]]}"#).unwrap();
         assert_eq!(st.links, [(0, 1), (1, 0)]);

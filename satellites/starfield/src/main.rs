@@ -72,6 +72,7 @@ struct SkyStar {
     y: f64,
     windows: u64,
     current: bool,
+    rgb: [f32; 3],
 }
 
 /// One state line: the camera and the stars.
@@ -125,7 +126,7 @@ fn read_state(tx: channel::Sender<Msg>, output: Option<String>) {
         let stars = st
             .stars
             .iter()
-            .map(|s| SkyStar { name: s.name.clone(), x: s.x, y: s.y, windows: s.windows, current: s.name == view.current })
+            .map(|s| SkyStar { name: s.name.clone(), x: s.x, y: s.y, windows: s.windows, current: s.name == view.current, rgb: s.rgb })
             .collect();
         tx.send(Msg { overview: view.overview, cam, stars, links: st.links }).is_ok() // false once the main loop is gone
     });
@@ -453,13 +454,12 @@ impl Starfield {
         let (w, h) = (self.width as usize, self.height as usize);
         let c = self.target;
         let z = c.zoom as f32;
-        for (i, st) in self.sky_stars.iter().enumerate() {
+        for st in &self.sky_stars {
             let (x, y) = ((st.x * c.zoom - c.x) as f32, (st.y * c.zoom - c.y) as f32);
             let busy = st.windows.min(6) as f32;
             let halo = (110.0 + busy * 20.0) * z.sqrt();
             let pulse = if st.current { 0.85 + 0.15 * (t * 1.6).sin() } else { 1.0 };
-            let color = seiza_common::STAR_COLORS[i % 6];
-            glow(&mut self.frame, w, h, x, y, halo, color, (0.55 + busy * 0.06) * pulse, false);
+            glow(&mut self.frame, w, h, x, y, halo, st.rgb, (0.55 + busy * 0.06) * pulse, false);
             glow(&mut self.frame, w, h, x, y, (5.0 + busy) * z.sqrt().max(0.6), [1.0, 1.0, 1.0], pulse, true);
         }
     }

@@ -145,8 +145,9 @@ void publish_state(struct tinywl_server *server) {
 		}
 		at += snprintf(buf + at, sizeof(buf) - at, "%s{\"name\":", st->link.prev == &server->stars ? "" : ",");
 		at = json_str(buf, sizeof(buf), at, st->name);
-		at += snprintf(buf + at, sizeof(buf) - at, ",\"x\":%.0f,\"y\":%.0f,\"w\":%d,\"h\":%d,\"windows\":%d}",
-			st->cx, st->cy, STAR_W, STAR_H, windows);
+		at += snprintf(buf + at, sizeof(buf) - at, ",\"x\":%.0f,\"y\":%.0f,\"w\":%d,\"h\":%d,\"windows\":%d,\"rgb\":[%.3f,%.3f,%.3f]}",
+			st->cx, st->cy, STAR_W, STAR_H, windows,
+			st->color[0], st->color[1], st->color[2]);
 		if (at + 200 >= sizeof(buf)) {
 			wlr_log(WLR_ERROR, "seiza: too many stars for the state buffer, subscribers keep the last state");
 			return; /* does not fit: keep the last good state rather than send half */
