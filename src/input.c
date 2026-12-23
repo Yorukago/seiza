@@ -59,6 +59,12 @@ void keyboard_handle_key(
 	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
 		/* A pressed key is tried as a compositor keybinding first. */
 		for (int i = 0; i < nsyms; i++) {
+			/* Ctrl+Alt+F1..F12 arrive as these; they must work even locked, as the way out of a stuck session */
+			if (server->session && syms[i] >= XKB_KEY_XF86Switch_VT_1 && syms[i] <= XKB_KEY_XF86Switch_VT_12) {
+				wlr_session_change_vt(server->session, syms[i] - XKB_KEY_XF86Switch_VT_1 + 1);
+				handled = true;
+				continue;
+			}
 			handled = handle_keybinding(server, modifiers, syms[i]) || handled;
 		}
 	}
