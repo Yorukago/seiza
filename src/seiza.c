@@ -879,6 +879,9 @@ int main(int argc, char *argv[]) {
 	/* Start in star 0: its territory is centered so the default camera
 	 * (0,0) already looks at it on a 1920x1080 screen. */
 	persist_startup(&server);
+	if (system("timeout 2 seiza-conf init")) { /* the starter seiza.kdl; without it everything still works */
+		wlr_log(WLR_INFO, "seiza: could not write a starter seiza.kdl");
+	}
 	keyboard_cfg_load(&server);
 	input_cfg_load(&server);
 	screen_cfg_load(&server);

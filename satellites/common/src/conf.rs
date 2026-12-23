@@ -511,6 +511,12 @@ pub(crate) mod tests {
         assert_eq!(c.values["frame/radius"], "20");
         assert_eq!(c.values["bar/stats"], "0");
         assert_eq!(config::get("frame", "radius").as_deref(), Some("20"));
+        // the starter file: settings can fill in its blank sections
+        std::fs::write(&file, template()).unwrap();
+        assert!(set("sky", "season", "spring").unwrap());
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(parse(&text).errors.is_empty() && text.contains("// hemisphere north"), "{text}");
+        assert_eq!(config::get("sky", "season").as_deref(), Some("spring"));
         std::fs::remove_file(file).unwrap();
     }
 

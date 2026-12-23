@@ -1,10 +1,12 @@
-//! `seiza-conf check | docs | export <part>`: the tool side of ~/.config/seiza/seiza.kdl.
+//! `seiza-conf check | docs | init | export <part>`: the tool side of ~/.config/seiza/seiza.kdl.
 use seiza_common::{conf, config};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["docs"] => print!("{}", conf::template()),
+        // for the compositor, at start: a new user gets a file to edit; one that exists is never touched
+        ["init"] => init(),
         ["check"] => match conf::load() {
             None => {
                 eprintln!("no {}; start one with: seiza-conf docs > {}", config::path("seiza.kdl").display(), config::path("seiza.kdl").display());
@@ -37,9 +39,20 @@ fn main() {
             }
         }
         _ => {
-            eprintln!("usage: seiza-conf check | docs | notify | slideshow | export <keys|autostart|motion|frame|...>");
+            eprintln!("usage: seiza-conf check | docs | init | notify | slideshow | export <keys|autostart|motion|frame|...>");
             std::process::exit(2);
         }
+    }
+}
+
+fn init() {
+    let path = config::path("seiza.kdl");
+    let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
+    // create_new fails when the file is there, even as a dangling link from someone's dotfiles
+    if let Ok(mut file) = std::fs::File::options().write(true).create_new(true).open(&path)
+        && let Err(e) = std::io::Write::write_all(&mut file, conf::template().as_bytes())
+    {
+        eprintln!("seiza-conf: could not write {}: {e}", path.display());
     }
 }
 

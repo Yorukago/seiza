@@ -193,14 +193,10 @@ licenses.
 
 ## Configure
 
-Everything lives in `~/.config/seiza/`, mainly `seiza.kdl`. Most of it can also
-be changed in Settings (`Super+s`).
-
-```sh
-mkdir -p ~/.config/seiza
-test -e ~/.config/seiza/seiza.kdl || seiza-conf docs > ~/.config/seiza/seiza.kdl   # every option, commented out
-seiza validate                                                                     # check it for mistakes
-```
+Everything lives in `~/.config/seiza/`, mainly `seiza.kdl`. The first start
+writes it for you, with every option listed and commented out. Most of it can
+also be changed in Settings (`Super+s`), and `seiza validate` checks it for
+mistakes.
 
 ```kdl
 keyboard { layout "us"; }   // XKB_DEFAULT_LAYOUT, when set, wins over this
