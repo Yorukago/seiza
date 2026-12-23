@@ -626,14 +626,15 @@ impl Ui {
             self.t18.draw(cv, x + 24.0, 84.0, "nothing playing", rgba(p.text, 0.4));
             return;
         };
-        self.t14.draw(cv, x + 24.0, 38.0, &format!("audio from {}", m.player), rgba(p.text, 0.5));
+        let state = if m.playing { "playing" } else { "paused" };
+        let sw = self.t14.width(state);
+        let from = fit(&mut self.t14, &format!("audio from {}", m.player), cw - 48.0 - sw - 12.0); // never under the state
+        self.t14.draw(cv, x + 24.0, 38.0, &from, rgba(p.text, 0.5));
         if self.players.len() > 1 {
             let (ink, ay, lx, rx) = (rgba(p.text, 0.5), MEDIA_ARROW_Y, x + 12.0, x + cw - 12.0);
             cv.shape(lx, ay, 6.0, ink, |px, py| { let u = px - lx; (-4.0..=4.0).contains(&u) && (py - ay).abs() <= (u + 4.0) * 0.7 });
             cv.shape(rx, ay, 6.0, ink, |px, py| { let u = px - rx; (-4.0..=4.0).contains(&u) && (py - ay).abs() <= (4.0 - u) * 0.7 });
         }
-        let state = if m.playing { "playing" } else { "paused" };
-        let sw = self.t14.width(state);
         self.t14.draw(cv, x + cw - 24.0 - sw, 38.0, state, rgba(p.text, 0.4));
         let art = self.art.1.is_some();
         if let Some(a) = &self.art.1 {
