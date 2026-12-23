@@ -1,0 +1,56 @@
+# Build and install from this folder with: makepkg -si
+pkgname=seiza-git
+pkgver=r1.0000000
+pkgrel=1
+pkgdesc="A Wayland compositor on an endless night sky, with its own bar, launcher, lock screen and widgets"
+arch=('x86_64')
+url="https://github.com/Yorukago/seiza"
+license=('MIT' 'OFL-1.1')
+depends=('wlroots0.20' 'scenefx' 'wayland' 'libinput' 'libxkbcommon' 'libxcb' 'xcb-util-wm' 'pam'
+         'xorg-xwayland' 'fontconfig' 'ttf-jetbrains-mono-nerd' 'noto-fonts' 'kitty' 'libnotify'
+         'wl-clipboard' 'grim' 'slurp' 'curl')
+makedepends=('git' 'cargo' 'wayland-protocols')
+optdepends=('wireplumber: volume keys and sliders'
+            'playerctl: media card and keys'
+            'networkmanager: wifi in the bar and panel'
+            'bluez-utils: bluetooth in the bar and panel'
+            'brightnessctl: brightness keys and slider'
+            'upower: battery time estimate'
+            'mpv: the wonder music player'
+            'yt-dlp: music search in wonder'
+            'imagemagick: picture thumbnails and cover art'
+            'tesseract-data-eng: copy text from the screen'
+            'wf-recorder: screen recording'
+            'pacman-contrib: updates card'
+            'xdg-desktop-portal-wlr: screen sharing'
+            'xdg-desktop-portal-gtk: file pickers'
+            'noto-fonts-cjk: japanese text'
+            'noto-fonts-emoji: emoji'
+            'maplemono-nf: the font Seiza was drawn with (AUR)'
+            'wallust: colors from a picture')
+provides=('seiza')
+conflicts=('seiza')
+options=('!lto')
+source=("seiza::git+$url.git"
+        "hueheaven::git+https://github.com/Yorukago/HueHeaven-CLI.git")
+sha256sums=('SKIP' 'SKIP')
+
+pkgver() {
+    cd seiza
+    printf 'r%s.%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+prepare() {
+    cargo fetch --locked --target "$CARCH-unknown-linux-gnu" --manifest-path seiza/satellites/Cargo.toml
+}
+
+build() {
+    export HH_DIR="$srcdir/hueheaven"
+    make -C seiza CARGOFLAGS=--frozen seiza satellites
+}
+
+package() {
+    export HH_DIR="$srcdir/hueheaven" # without it cargo would rebuild seiza-hh with no palettes
+    make -C seiza CARGOFLAGS=--frozen DESTDIR="$pkgdir" PREFIX=/usr install
+    install -Dm644 hueheaven/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE.HueHeaven"
+}
