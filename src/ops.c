@@ -441,13 +441,15 @@ static void op_scratch(void *ud) {
 		op_spawn(server, server->scratch_cmd[0] ? server->scratch_cmd : "kitty --class seiza-scratch");
 		return;
 	}
-	if (scratch->hidden || scratch->home != o || !scratch->shot.width) { /* away, or out of sight: bring it here */
+	if (scratch->hidden || scratch->home != o || (!scratch->shot.width && !scratch->drop_t0)) { /* away, or out of sight: bring it here */
 		scratch_place(scratch);
 		focus_toplevel(scratch);
 		return;
 	}
 	bool focused = server->seat->keyboard_state.focused_surface == tl_surface(scratch);
 	scratch->hidden = true;
+	scratch->drop_t0 = server->motion.reduce ? 0 : mono_s();
+	frames_all(server);
 	layout_toplevel(scratch);
 	wl_list_remove(&scratch->link); /* to the back: the window used before it is first again */
 	wl_list_insert(server->toplevels.prev, &scratch->link);
@@ -457,6 +459,7 @@ static void op_scratch(void *ud) {
 	wl_list_for_each(tl, &server->toplevels, link) {
 		if (!tl->hidden && tl->home == o) {
 			focus_toplevel(tl);
+			wlr_scene_node_raise_to_top(&scratch->scene_tree->node); /* it slides away over that window */
 			return;
 		}
 	}

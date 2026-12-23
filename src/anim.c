@@ -50,9 +50,9 @@ bool open_step(struct tinywl_server *server) {
 	bool any = false;
 	struct tinywl_toplevel *tl;
 	wl_list_for_each(tl, &server->toplevels, link) {
-		if (tl->open_t0) {
+		if (tl->open_t0 || tl->drop_t0) {
 			layout_toplevel(tl);
-			any |= tl->open_t0 != 0;
+			any |= tl->open_t0 != 0 || tl->drop_t0 != 0;
 		}
 	}
 	return any;

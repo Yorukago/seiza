@@ -308,6 +308,21 @@ static float open_alpha(struct tinywl_toplevel *tl) {
 	return (float)motion_bezier(tl->server->motion.open_c, p); /* may pass 1.0: the window overshoots */
 }
 
+/* How far the sliding scratch terminal is pulled up: 0 = in its place, 1 = gone above the screen. */
+static double drop_amount(struct tinywl_toplevel *tl) {
+	if (tl->drop_t0 == 0) {
+		return 0;
+	}
+	const struct motion *m = &tl->server->motion;
+	double p = (mono_s() - tl->drop_t0) / (tl->hidden ? m->close_secs : m->open_secs);
+	if (p >= 1.0) {
+		tl->drop_t0 = 0;
+		return tl->hidden ? 1 : 0;
+	}
+	double e = fmin(1.0, motion_bezier(tl->hidden ? m->close_c : m->open_c, p)); /* no bounce: it would leave a gap above */
+	return tl->hidden ? e : 1 - e;
+}
+
 static void scale_buffer(struct wlr_scene_buffer *sb, int sx, int sy, void *data) {
 	struct scale_arg *arg = data;
 	double z = arg->z;
@@ -393,7 +408,8 @@ void toplevel_follow_output(struct tinywl_toplevel *tl) {
 void layout_toplevel(struct tinywl_toplevel *tl) {
 	float alpha = open_alpha(tl);
 	tl->faded = 1.0f - alpha;
-	if (!tl->home || tl->hidden) { /* no output at all, or put away: nothing to draw */
+	double drop = drop_amount(tl); /* before the check: this is what ends a slide */
+	if (!tl->home || (tl->hidden && !tl->drop_t0)) { /* no output at all, or put away: nothing to draw */
 		tl->shot = (struct wlr_box){0};
 		wlr_scene_node_set_enabled(&tl->scene_tree->node, false);
 		return;
@@ -408,6 +424,7 @@ void layout_toplevel(struct tinywl_toplevel *tl) {
 	bool shown = surface && surface->mapped && !tl->home->overview;
 	struct wlr_box geo = tl_geometry(tl); /* the smaller window keeps its centre */
 	int px = offx + lround(tl->wx * z + (z - pz) * geo.width / 2), py = offy + lround(tl->wy * z + (z - pz) * geo.height / 2);
+	py -= lround(drop * (py - ob.y + geo.height * pz + BORDER_W + 2 * GLOW_SIGMA));
 	/* Where the window's geometry is in the layout, and how much of it is on its home output. */
 	struct cbox win = {px, py, lround(geo.width * pz), lround(geo.height * pz)}, home_box = {ob.x, ob.y, ob.width, ob.height}, vis;
 	bool inside = cbox_clip(&win, &home_box, &vis);
@@ -562,6 +579,11 @@ void scratch_place(struct tinywl_toplevel *tl) {
 	tl->wx = (cam.x + u.x - f.x) / z;
 	tl->wy = (cam.y + u.y - f.y) / z;
 	tl_set_size(tl, u.width / z, u.height * 0.45 / z);
+	tl->open_t0 = 0; /* it slides in instead of popping */
+	if (!tl->server->motion.reduce) {
+		tl->drop_t0 = mono_s();
+		frames_all(tl->server);
+	}
 	layout_toplevel(tl);
 }
 

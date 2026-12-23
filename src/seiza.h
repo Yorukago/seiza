@@ -288,6 +288,7 @@ struct tinywl_toplevel {
 	bool hidden; /* SEIZA: the scratch terminal, put away: still running, not drawn */
 	float faded;    /* 0 when fully shown; while it fades in, how much is still missing (the frame follows it) */
 	double open_t0; /* when it was mapped, while it is still fading in; 0 otherwise */
+	double drop_t0; /* the scratch terminal: when it began sliding (down, or up if `hidden`); 0 when at rest */
 	double saved_wx, saved_wy; /* where it was, and how big, before it left mode 0 */
 	int saved_w, saved_h;
 	struct wl_listener map;
