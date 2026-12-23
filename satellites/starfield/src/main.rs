@@ -955,10 +955,12 @@ fn main() {
                 app.saving = seiza_common::sys::on_battery();
                 app.season = seiza_common::season().map(|s| s.0); // the date moves on, and settings change
             }
+            let started = Instant::now();
             app.tick(&qh);
             let (c, t) = (app.cur, app.target);
             let moving = (c.x - t.x).abs() > 0.5 || (c.y - t.y).abs() > 0.5 || (c.zoom - t.zoom).abs() > 0.001;
-            TimeoutAction::ToDuration(frame_delay(app.calm, app.saving, moving || app.overview))
+            // the time spent drawing is part of the wait, not on top of it
+            TimeoutAction::ToDuration(frame_delay(app.calm, app.saving, moving || app.overview).saturating_sub(started.elapsed()))
         })
         .unwrap();
 
