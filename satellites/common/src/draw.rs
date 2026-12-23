@@ -567,10 +567,14 @@ impl Canvas {
     pub fn icon_restart(&mut self, cx: f32, cy: f32, r: f32, c: Rgba) {
         let t = (r * 0.2).max(1.6);
         self.ring(cx, cy, r, t, c, |a| (-70.0..-15.0).contains(&a));
-        let (tx, ty) = (cx + r * 0.62, cy - r * 0.78); // arrow head at the gap's start
-        self.shape(tx, ty, r * 0.6, c, |x, y| {
-            let (dx, dy) = ((x - tx) / (r * 0.5), (y - ty) / (r * 0.5));
-            dx > -0.9 && dx < 0.9 && dy > -0.9 && dy < 0.9 && dx - dy > -0.5 && dx + dy < 0.9 && dy > -0.9 + (dx + 0.9) * 0.2 - 0.2
+        // the head sits on the arc's end at -70 degrees and points clockwise, along the circle, into the gap
+        let (sin, cos) = (-70.0f32).to_radians().sin_cos();
+        let (mx, my) = (cx + (r - t / 2.0) * cos, cy + (r - t / 2.0) * sin);
+        let (len, half) = (r * 0.62, r * 0.44);
+        self.shape(mx, my, len.max(half), c, |x, y| {
+            let (dx, dy) = (x - mx, y - my);
+            let (along, across) = (dy * cos - dx * sin, dx * cos + dy * sin);
+            along >= 0.0 && along <= len && across.abs() <= half * (1.0 - along / len)
         });
     }
 
