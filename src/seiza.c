@@ -119,9 +119,10 @@ void frame_fit(struct wlr_scene_rect *border, struct wlr_scene_shadow *glow, con
 	}
 	wlr_scene_rect_set_color(border, bc);
 	wlr_scene_node_set_position(&border->node, br.x, br.y);
-	/* scenefx starts the fade one sigma inside the node, so sigma == bloom puts it on the frame's edge */
+	/* scenefx starts the fade one sigma inside the node, so sigma == bloom puts it on the frame's edge; it does not
+	 * scale sigma by the output scale itself */
 	int bloom = GLOW_REACH;
-	wlr_scene_shadow_set_blur_sigma(glow, bloom);
+	wlr_scene_shadow_set_blur_sigma(glow, bloom * g_scale);
 	wlr_scene_shadow_set_size(glow, gw + 2 * t + 2 * bloom, gh + 2 * t + 2 * bloom);
 	wlr_scene_shadow_set_corner_radius(glow, r + t);
 	wlr_scene_shadow_set_color(glow, gc);
@@ -887,6 +888,7 @@ int main(int argc, char *argv[]) {
 	server.new_xdg_toplevel.notify = server_new_xdg_toplevel;
 	wl_signal_add(&server.xdg_shell->events.new_toplevel, &server.new_xdg_toplevel);
 	wlr_viewporter_create(server.wl_display);
+	wlr_fractional_scale_manager_v1_create(server.wl_display, 1); /* the scene tells each surface its scale */
 	wlr_xdg_output_manager_v1_create(server.wl_display, server.output_layout);
 	outmgr_init(&server);
 	server.shortcuts_inhibit = wlr_keyboard_shortcuts_inhibit_v1_create(server.wl_display);

@@ -186,6 +186,9 @@ pub fn pages() -> Vec<Page> {
             ]),
         ]},
         Page { name: "screens", blurb: "the monitors: where they are and how they look.", cards: vec![
+            card("size", vec![
+                row("screen/scale", "scale", "bigger text and windows, for sharp high-resolution screens", Ctl::Choice(&["1", "1.25", "1.5", "1.75", "2"]), "1"),
+            ]),
             card("second screen", vec![
                 row("screen/side", "it sits on the", "which side of the main screen the other monitor is on", Ctl::Choice(&["left", "right"]), "right"),
             ]),

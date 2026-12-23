@@ -62,6 +62,7 @@
 #include <wlr/types/wlr_keyboard_shortcuts_inhibit_v1.h>
 #include <wlr/xwayland.h>
 #include <wlr/types/wlr_viewporter.h>
+#include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_cursor_shape_v1.h>
 #include <wlr/types/wlr_xdg_activation_v1.h>
 #include <wlr/types/wlr_xdg_output_v1.h>
@@ -598,6 +599,7 @@ bool ghost_step(struct tinywl_server *server);
 
 
 #define GLOW_REACH 36 /* how far the glow fades out past the frame */
+extern float g_scale;
 
 #define OPEN_POPIN 0.2 /* Hyprland's `popin 80%`: a window opens at 80% size and grows to 100% along its fade */
 

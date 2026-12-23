@@ -70,7 +70,7 @@ pub fn bezier(c: [f32; 4], p: f32) -> f32 {
 pub const SECTIONS: &[(&str, &str)] = &[
     ("keyboard", "the keyboard layout"),
     ("input", "touchpad, mouse and key repeat"),
-    ("screen", "where the other monitors are"),
+    ("screen", "how big things are, and where the other monitors are"),
     ("look", "colors and the clock"),
     ("window", "the frame around every window"),
     ("bar", "what the bar says"),
@@ -98,6 +98,7 @@ pub const OPTS: &[Opt] = &[
     o("input", "accel", Num(-1.0, 1.0), "0", "pointer speed from -1 (slowest) to 1 (fastest); 0 is libinput's own default"),
     o("input", "repeat_rate", Num(1.0, 100.0), "25", "keys per second while a key is held"),
     o("input", "repeat_delay", Num(100.0, 2000.0), "600", "milliseconds before a held key starts repeating"),
+    o("screen", "scale", Num(1.0, 3.0), "1", "how big everything is drawn, for high-resolution screens: 1.25, 1.5, 2 and so on; applies to every monitor"),
     o("screen", "side", Pick(&["left", "right"]), "right", "which side of the main screen another monitor is on"),
     o("look", "wallpaper", Text, "", "picture the palette is borrowed from (wallust reads it)"),
     o("look", "slideshow", Num(0.0, 1440.0), "0", "minutes between pictures: the next one in the wallpaper's folder recolors the sky; 0 is off"),

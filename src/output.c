@@ -287,9 +287,24 @@ void arrange_outputs(struct tinywl_server *server) {
 	outmgr_publish(server);
 }
 
+float g_scale = 1.0f; /* screen { scale } in seiza.kdl */
+
 void screen_cfg_load(struct tinywl_server *server) {
 	char *kdl = cfg_kdl(server, "screen");
 	g_screen_left = kdl && strstr(kdl, "side=left");
+	const char *s = kdl ? strstr(kdl, "scale=") : NULL;
+	float scale = s ? strtof(s + 6, NULL) : 1.0f;
+	g_scale = scale >= 1.0f && scale <= 3.0f ? scale : 1.0f; /* shortcut: one scale for every monitor, make it per output if a mixed desk needs it */
+	struct tinywl_output *o;
+	wl_list_for_each(o, &server->outputs, link) {
+		if (o->wlr_output->scale != g_scale) {
+			struct wlr_output_state st;
+			wlr_output_state_init(&st);
+			wlr_output_state_set_scale(&st, g_scale);
+			wlr_output_commit_state(o->wlr_output, &st);
+			wlr_output_state_finish(&st);
+		}
+	}
 	arrange_outputs(server);
 }
 
@@ -457,6 +472,7 @@ void server_new_output(struct wl_listener *listener, void *data) {
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
 	wlr_output_state_set_enabled(&state, true);
+	wlr_output_state_set_scale(&state, g_scale);
 
 	/* Some backends don't have modes. DRM+KMS does, and we need to set a mode
 	 * before we can use the output. The mode is a tuple of (width, height,

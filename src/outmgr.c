@@ -1,5 +1,5 @@
 /* SEIZA: wlr-output-management. wlr-randr, kanshi and nwg-displays can list the monitors and change their mode,
- * rotation and refresh. Not offered, and refused when asked: scale (seiza has none yet) and switching a monitor off.
+ * rotation and refresh. Not offered, and refused when asked: changing the scale (that is screen { scale } in seiza.kdl) and switching a monitor off.
  * Positions are ignored: seiza lines the monitors up itself (arrange_outputs). */
 #include "seiza.h"
 
@@ -26,7 +26,7 @@ void outmgr_publish(struct tinywl_server *server) {
 static bool outmgr_run(struct tinywl_server *server, struct wlr_output_configuration_v1 *cfg, bool apply) {
 	struct wlr_output_configuration_head_v1 *h;
 	wl_list_for_each(h, &cfg->heads, link) {
-		if (!h->state.enabled || fabsf(h->state.scale - 1.0f) > 0.001f) {
+		if (!h->state.enabled || fabsf(h->state.scale - h->state.output->scale) > 0.001f) {
 			return false;
 		}
 		struct wlr_output_state st;
