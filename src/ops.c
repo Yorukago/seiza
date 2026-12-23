@@ -513,11 +513,24 @@ int reap_children(int signo, void *data) {
 	return 0;
 }
 
-/* Run through the configured shell, else ysh if installed, else /bin/sh. */
+/* ysh here is yorushell, not the Oils shell of the same name: take it only when its own rc file is there. */
+static bool has_ysh_rc(void) {
+	const char *home = getenv("HOME"), *xdg = getenv("XDG_CONFIG_HOME");
+	char cfg[512], rc[512];
+	if (xdg && *xdg) {
+		snprintf(cfg, sizeof(cfg), "%s/ysh/config.ysh", xdg);
+	} else {
+		snprintf(cfg, sizeof(cfg), "%s/.config/ysh/config.ysh", home ? home : "");
+	}
+	snprintf(rc, sizeof(rc), "%s/.yshrc", home ? home : "");
+	return access(cfg, R_OK) == 0 || access(rc, R_OK) == 0;
+}
+
+/* Run through the configured shell, else yorushell if set up, else /bin/sh. */
 void op_spawn(void *ud, const char *cmdline) {
 	struct tinywl_server *server = ud;
 	if (fork() == 0) {
-		const char *shell = server->keys.shell[0] ? server->keys.shell : "ysh";
+		const char *shell = server->keys.shell[0] ? server->keys.shell : has_ysh_rc() ? "ysh" : "/bin/sh";
 		execlp(shell, shell, "-c", cmdline, (void *)NULL);
 		execl("/bin/sh", "/bin/sh", "-c", cmdline, (void *)NULL);
 		_exit(127);

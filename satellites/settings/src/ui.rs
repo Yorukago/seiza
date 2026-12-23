@@ -227,11 +227,10 @@ pub fn pages() -> Vec<Page> {
             ]),
         ]},
         Page { name: "apps", blurb: "Yoru, the launcher and the music player.", cards: vec![
-            card("yoru", vec![
+            card("yoru", [
                 tog("yoru/lines", "Yoru's lines", "the little quips on the lock screen and launcher", "1"),
                 tog("yoru/confirm", "confirm power actions", "press twice to shut down or log out", "1"),
-                row("ysh/voice", "ysh voice", "how much Yoru says in the shell: nothing, hi and bye, or everything", Ctl::Choice(&["off", "quiet", "full"]), "full"),
-            ]),
+            ].into_iter().chain(has_ysh().then(|| row("ysh/voice", "ysh voice", "how much Yoru says in the shell: nothing, hi and bye, or everything", Ctl::Choice(&["off", "quiet", "full"]), "full"))).collect()),
             card("launcher", vec![
                 row("launcher/style", "launcher look", "a list, or apps as stars", Ctl::Choice(&["list", "stars"]), "list"),
                 row("launcher/search", "web search", "what a query that is no app asks", Ctl::Choice(&["duckduckgo", "google", "startpage", "brave"]), "duckduckgo"),
@@ -281,6 +280,11 @@ fn docs_page() -> Page {
 fn ysh_rc() -> std::path::PathBuf {
     let dir = std::env::var("XDG_CONFIG_HOME").unwrap_or_else(|_| format!("{}/.config", std::env::var("HOME").unwrap_or_default()));
     std::path::PathBuf::from(dir).join("ysh/config.ysh")
+}
+
+/// Whether yorushell is set up here. The Oils shell is also called ysh, but reads neither of these.
+fn has_ysh() -> bool {
+    ysh_rc().exists() || std::env::var("HOME").is_ok_and(|h| std::path::Path::new(&h).join(".yshrc").exists())
 }
 
 /// The value of the `export YSH_VOICE=` line, if the file has one.
