@@ -16,7 +16,9 @@ use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, FrameCallbackData, Region},
     delegate_registry,
     output::{OutputHandler, OutputState},
+    reexports::protocols::wp::viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
     reexports::client::{
+        delegate_noop,
         globals::registry_queue_init,
         protocol::{wl_callback, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface},
         Connection, Dispatch, QueueHandle,
@@ -176,7 +178,9 @@ struct Widgets {
     shm: Shm,
     pool: SlotPool,
     layer: LayerSurface,
-    size: (u32, u32),
+    viewport: WpViewport,
+    on: Option<wl_output::WlOutput>, // the screen the cards are on
+    size: (u32, u32), // logical
     configured: bool,
     shown: String,
     cpu_prev: Option<(u64, u64)>,
@@ -193,12 +197,28 @@ impl Widgets {
         self.draw(qh);
     }
 
+    /// The screen in physical pixels, which is what the cards are drawn and hit in.
+    fn physical(&self) -> (u32, u32) {
+        ((self.size.0 as f32 * self.ui.ps).round() as u32, (self.size.1 as f32 * self.ui.ps).round() as u32)
+    }
+
+    fn set_scale(&mut self, qh: &QueueHandle<Self>, output: &wl_output::WlOutput) {
+        let Some(info) = self.output_state.info(output) else { return };
+        let Some((mode, logical)) = info.modes.iter().find(|m| m.current).zip(info.logical_size) else { return };
+        let ps = mode.dimensions.0.max(mode.dimensions.1) as f32 / logical.0.max(logical.1).max(1) as f32;
+        if ps != self.ui.ps {
+            self.ui.ps = ps;
+            self.request_draw(qh);
+        }
+    }
+
     fn draw(&mut self, qh: &QueueHandle<Self>) {
         if !self.configured || self.frame_pending || !self.dirty {
             return;
         }
         self.dirty = false;
-        let (w, h) = self.size;
+        let (w, h) = self.physical();
+        self.viewport.set_destination(self.size.0 as i32, self.size.1 as i32);
         self.shown = self.ui.key();
         let cv = self.ui.render(w as usize, h as usize);
         let (buffer, canvas) = self.pool.create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Argb8888).expect("create buffer");
@@ -209,7 +229,8 @@ impl Widgets {
         // only the cards take clicks; the rest of the sky is whatever is behind them
         let region = Region::new(&self.compositor).expect("wl_region");
         for (x, y, cw, ch) in self.ui.rects(w as f32, h as f32) {
-            region.add(x as i32, y as i32, cw as i32, ch as i32);
+            let l = |v: f32| (v / self.ui.ps).round() as i32;
+            region.add(l(x), l(y), l(cw), l(ch));
         }
         surface.set_input_region(Some(region.wl_region()));
         surface.damage_buffer(0, 0, w as i32, h as i32);
@@ -263,7 +284,10 @@ impl CompositorHandler for Widgets {
         self.frame_pending = false;
         self.draw(qh);
     }
-    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+    fn surface_enter(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_surface::WlSurface, o: &wl_output::WlOutput) {
+        self.on = Some(o.clone());
+        self.set_scale(qh, o);
+    }
     fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
 }
 
@@ -272,7 +296,11 @@ impl OutputHandler for Widgets {
         &mut self.output_state
     }
     fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn update_output(&mut self, _: &Connection, qh: &QueueHandle<Self>, o: wl_output::WlOutput) {
+        if self.on.as_ref() == Some(&o) {
+            self.set_scale(qh, &o);
+        }
+    }
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
 }
 
@@ -329,12 +357,13 @@ impl SeatHandler for Widgets {
 
 impl PointerHandler for Widgets {
     fn pointer_frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
-        let (w, h) = (self.size.0 as f32, self.size.1 as f32);
+        let (pw, ph) = self.physical();
+        let (w, h) = (pw as f32, ph as f32);
         for e in events {
             if &e.surface != self.layer.wl_surface() {
                 continue;
             }
-            let (px, py) = (e.position.0 as f32, e.position.1 as f32);
+            let (px, py) = (e.position.0 as f32 * self.ui.ps, e.position.1 as f32 * self.ui.ps);
             match e.kind {
                 PointerEventKind::Press { button: BTN_LEFT, .. } => {
                     if self.ui.press(px, py, w, h) {
@@ -380,6 +409,8 @@ impl Dispatch<wl_callback::WlCallback, StateWake> for Widgets {
 }
 
 delegate_registry!(Widgets);
+delegate_noop!(Widgets: WpViewporter);
+delegate_noop!(Widgets: WpViewport);
 
 impl ProvidesRegistryState for Widgets {
     fn registry(&mut self) -> &mut RegistryState {
@@ -432,6 +463,8 @@ fn main() {
     layer.set_exclusive_zone(-1);
     layer.set_keyboard_interactivity(KeyboardInteractivity::None);
     layer.set_size(0, 0);
+    let viewporter: WpViewporter = globals.bind(&qh, 1..=1, ()).expect("wp_viewporter missing");
+    let viewport = viewporter.get_viewport(layer.wl_surface(), &qh, ());
     layer.commit();
 
     let (tick_conn, tick_qh) = (conn.clone(), qh.clone());
@@ -466,6 +499,8 @@ fn main() {
         pool: SlotPool::new(4096, &shm).expect("shm pool"),
         shm,
         layer,
+        viewport,
+        on: None,
         size: (1, 1),
         configured: false,
         shown: String::new(),

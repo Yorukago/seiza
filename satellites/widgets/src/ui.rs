@@ -101,6 +101,7 @@ pub struct Ui {
     art: (String, Option<Canvas>), // the picture for the path last asked for
     pub pin: HashMap<String, Pin>, // cards the user has dragged: each lives on one star
     pub view: Option<View>,        // the camera and the stars, from the compositor's state stream
+    pub ps: f32, // physical pixels per logical one: cards are laid out in physical pixels, so a scaled screen leaves their size alone
     drag: Option<Drag>,
     cache_key: String,
     cache: HashMap<String, Canvas>, // each card drawn once per change, so a drag only copies pixels
@@ -272,7 +273,7 @@ fn now_parts() -> (i32, u32, u32, usize, f64) {
 
 impl Ui {
     pub fn new(cards: Vec<String>) -> Ui {
-        Ui { cards, pulse: Pulse::default(), pomo: Pomo::default(), media: None, players: vec![], pick: None, weather: None, agenda: None, updates: None, art: Default::default(), pin: HashMap::new(), view: None, drag: None, cache_key: String::new(), cache: HashMap::new(), cpu_history: vec![], t64: Text::new(shared_font(), 64.0), t18: Text::new(shared_font(), 18.0), t14: Text::new(shared_font(), 14.0) }
+        Ui { cards, pulse: Pulse::default(), pomo: Pomo::default(), media: None, players: vec![], pick: None, weather: None, agenda: None, updates: None, art: Default::default(), pin: HashMap::new(), view: None, ps: 1.0, drag: None, cache_key: String::new(), cache: HashMap::new(), cpu_history: vec![], t64: Text::new(shared_font(), 64.0), t18: Text::new(shared_font(), 18.0), t14: Text::new(shared_font(), 14.0) }
     }
 
     pub fn set_pulse(&mut self, p: Pulse) {
@@ -364,12 +365,12 @@ impl Ui {
             let Some(v) = &self.view else { return Some((x, y, cw, ch)) }; // before the first state: where it will be
             let &(_, sx, sy) = v.stars.first()?;
             // the spot that is (x, y) when the first star is centered, as an offset from that star
-            let (cx, cy) = (sx + x - w / 2.0, sy + y - h / 2.0);
-            return Self::in_view(v, (cx, cy), cw, ch, w, h);
+            let (cx, cy) = (sx + (x - w / 2.0) / self.ps, sy + (y - h / 2.0) / self.ps);
+            return self.in_view(v, (cx, cy), cw, ch, w, h);
         };
         let v = self.view.as_ref().filter(|v| v.constellation == pin.constellation)?;
         let &(_, sx, sy) = v.stars.iter().find(|(n, _, _)| *n == pin.star)?;
-        Self::in_view(v, (sx + pin.dx, sy + pin.dy), cw, ch, w, h)
+        self.in_view(v, (sx + pin.dx, sy + pin.dy), cw, ch, w, h)
     }
 
     /// Where a card that was never dragged sits on a screen with the first star centered: in its column of
@@ -380,12 +381,12 @@ impl Ui {
         let width = |c: &[&str]| c.iter().filter(|n| loose(n)).map(|n| Self::card_size(n).0).fold(0.0, f32::max);
         let x = MARGIN + COLUMNS[..col].iter().filter(|c| width(c) > 0.0).map(|c| width(c) + GAP).sum::<f32>();
         let above = COLUMNS[col].iter().take_while(|n| **n != name).filter(|n| loose(n));
-        (x, TOP + above.map(|n| Self::card_size(n).1 + GAP).sum::<f32>())
+        (x, TOP.max(52.0 * self.ps) + above.map(|n| Self::card_size(n).1 + GAP).sum::<f32>())
     }
 
     /// A card at a world point, as a screen rect, if any of it is on screen.
-    fn in_view(v: &View, world: (f32, f32), cw: f32, ch: f32, w: f32, h: f32) -> Option<(f32, f32, f32, f32)> {
-        let (x, y) = (world.0 * v.zoom - v.cam.0, world.1 * v.zoom - v.cam.1);
+    fn in_view(&self, v: &View, world: (f32, f32), cw: f32, ch: f32, w: f32, h: f32) -> Option<(f32, f32, f32, f32)> {
+        let (x, y) = ((world.0 * v.zoom - v.cam.0) * self.ps, (world.1 * v.zoom - v.cam.1) * self.ps);
         (x < w && y < h && x + cw > 0.0 && y + ch > 0.0).then_some((x, y, cw, ch))
     }
 
@@ -416,7 +417,7 @@ impl Ui {
             Some(p) => (p.dx, p.dy),
             None => {
                 let (x, y, ..) = self.rect(&name, w, h)?;
-                ((x + v.cam.0) / v.zoom - sx, (y + v.cam.1) / v.zoom - sy)
+                ((x / self.ps + v.cam.0) / v.zoom - sx, (y / self.ps + v.cam.1) / v.zoom - sy)
             }
         };
         let next = v.stars.get((at + 1) % v.stars.len()).filter(|_| v.stars.len() > 1)?.0.clone();
@@ -523,7 +524,7 @@ impl Ui {
         let (x, y) = (d.at.0.clamp(0.0, (w - cw).max(0.0)), d.at.1.clamp(0.0, (h - ch).max(0.0)));
         let v = self.view.as_ref()?;
         let &(_, sx, sy) = v.stars.iter().find(|(n, _, _)| *n == v.current)?;
-        let pin = Pin { constellation: v.constellation.clone(), star: v.current.clone(), dx: (x + v.cam.0) / v.zoom - sx, dy: (y + v.cam.1) / v.zoom - sy };
+        let pin = Pin { constellation: v.constellation.clone(), star: v.current.clone(), dx: (x / self.ps + v.cam.0) / v.zoom - sx, dy: (y / self.ps + v.cam.1) / v.zoom - sy };
         self.pin.insert(d.name.clone(), pin.clone());
         Some((d.name, pin))
     }
@@ -803,6 +804,18 @@ mod tests {
     fn view(current: &str, cam: (f32, f32)) -> View {
         // two stars 2000 apart; with a star centered on a 1920x1080 screen the camera is its center minus (960, 540)
         View { constellation: "default".into(), current: current.into(), stars: vec![("a".into(), 960.0, 540.0), ("b".into(), 2960.0, 540.0)], zoom: 1.0, cam }
+    }
+
+    #[test]
+    fn a_scaled_screen_moves_cards_but_does_not_grow_them() {
+        let mut ui = Ui::new(vec!["clock".into()]);
+        ui.view = Some(View { constellation: "default".into(), current: "a".into(), stars: vec![("a".into(), 960.0, 540.0)], zoom: 1.0, cam: (192.0, 108.0) });
+        ui.pin.insert("clock".into(), Pin { constellation: "default".into(), star: "a".into(), dx: -100.0, dy: 0.0 });
+        let at1 = ui.rect("clock", 1920.0, 1080.0).unwrap();
+        ui.ps = 1.25;
+        let at125 = ui.rect("clock", 1920.0, 1080.0).unwrap();
+        assert_eq!((at125.0, at125.1), (at1.0 * 1.25, at1.1 * 1.25));
+        assert_eq!((at125.2, at125.3), (at1.2, at1.3));
     }
 
     #[test]

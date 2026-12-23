@@ -217,6 +217,12 @@ fn tip_box(star_x: f32, text_w: f32, bar_w: f32) -> (f32, f32) {
     ((star_x - w / 2.0).clamp(0.0, (bar_w - w).max(0.0)), w)
 }
 
+/// Where the island of stars starts: centred, unless an island beside it is in the way.
+// shortcut: under about 950 logical pixels the sides still meet the stars; drop more modules if such a screen appears.
+fn mid_x(bar_w: f32, span: f32, left_end: f32, right_start: f32) -> f32 {
+    ((bar_w - span) / 2.0).min(right_start - 10.0 - span).max(left_end + 10.0)
+}
+
 // ---- the app ----------------------------------------------------------------
 
 /// Which modules of the bar are shown: `date`, `stats`, `volume`, `battery` in ~/.config/seiza/bar, each on unless switched off.
@@ -351,38 +357,18 @@ impl Bar {
             Self::divider(&mut lc, x);
             let start = x;
             x += 13.0;
-            let what = clip(&mut self.text, &what, 240.0);
+            // on a narrow screen the title gives up room, so the stars and the right side keep theirs
+            let span = if self.show.dots { st.stars.len().min(12) as f32 * STAR_PITCH + 12.0 } else { 0.0 };
+            let what = clip(&mut self.text, &what, ((w as f32 - span) / 2.0 - x - 44.0).clamp(60.0, 240.0));
             lc.icon_note(x + 7.0, cy, 7.5, if playing { accent } else { dim });
             x = self.text.draw(&mut lc, x + 20.0, base, &what, if playing { ink } else { dim });
             self.hit(start, x + 14.0 - start, Act::Media);
         }
         Self::island(&mut cv, 0.0, x + 14.0);
         cv.over(&lc, 0, 0);
-
-        // middle island: one star per star of the sky; the bright one is where you are
-        self.star_x.clear();
-        if self.show.dots && !st.stars.is_empty() {
-            let n = st.stars.len().min(12);
-            let span = n as f32 * STAR_PITCH + 12.0;
-            let x0 = (w as f32 - span) / 2.0;
-            Self::island(&mut cv, x0, span);
-            let cur = st.stars.iter().position(|s| s.name == st.current).unwrap_or(0);
-            for (i, s) in st.stars.iter().take(n).enumerate() {
-                let sx = x0 + 6.0 + STAR_PITCH * (i as f32 + 0.5);
-                self.star_x.push(sx);
-                let lift = if self.hover_star == Some(i) { 1.0 } else { 0.0 };
-                if i == cur {
-                    cv.round_rect(sx - 17.0, cy - 17.0, 34.0, 34.0, 17.0, rgba(p.star, 0.06));
-                    cv.round_rect(sx - 12.0, cy - 12.0, 24.0, 24.0, 12.0, rgba(p.star, 0.10));
-                    cv.sparkle(sx, cy, 11.5, rgba(p.text, 1.0));
-                } else {
-                    let halo = 0.03 + 0.012 * ((i * 5) % 4) as f32; // each one a slightly different halo
-                    cv.round_rect(sx - 9.0, cy - 9.0, 18.0, 18.0, 9.0, rgba(p.star, halo + 0.03 * lift));
-                    cv.sparkle(sx, cy, 5.5 + 1.5 * lift, rgba(p.text, if lift > 0.0 { 0.95 } else if s.windows > 0 { 0.8 } else { 0.55 }));
-                }
-                self.hit(sx - STAR_PITCH / 2.0, STAR_PITCH, Act::Goto(i));
-            }
-        }
+        let left_end = x + 14.0;
+        let dots = if self.show.dots { st.stars.len().min(12) } else { 0 };
+        let span = dots as f32 * STAR_PITCH + 12.0;
 
         // right island, from the edge inward: tray, network, quick buttons, battery, sound, weather, status
         let mut rc = blank();
@@ -482,6 +468,15 @@ impl Bar {
             if let Some(t) = self.temp { stats.push((format!("{t}°C"), ink)); }
             if let Some(l) = self.load { stats.push((format!("load {l:.2}"), dim)); }
         }
+        // a narrow screen (a high scale) has no room for all of it: the last stats go first
+        let room = left_end + if dots > 0 { span + 20.0 } else { 10.0 };
+        while !stats.is_empty() {
+            let sw = stats.iter().map(|(t, _)| self.text.width(t) + 12.0).sum::<f32>() - 12.0;
+            if rx - sw - if any { 25.0 } else { 0.0 } - 14.0 >= room {
+                break;
+            }
+            stats.pop();
+        }
         if !stats.is_empty() {
             let widths: Vec<f32> = stats.iter().map(|(t, _)| self.text.width(t)).collect();
             let sw = widths.iter().sum::<f32>() + 12.0 * (stats.len() - 1) as f32;
@@ -491,10 +486,34 @@ impl Bar {
                 tx += tw + 12.0;
             }
         }
+        let right_start = if any { (rx - 14.0).max(0.0) } else { w as f32 };
         if any {
-            let left = (rx - 14.0).max(0.0);
-            Self::island(&mut cv, left, w as f32 - left);
+            Self::island(&mut cv, right_start, w as f32 - right_start);
             cv.over(&rc, 0, 0);
+        }
+
+        // middle island: one star per star of the sky; the bright one is where you are
+        self.star_x.clear();
+        if dots > 0 {
+            let n = dots;
+            let x0 = mid_x(w as f32, span, left_end, right_start);
+            Self::island(&mut cv, x0, span);
+            let cur = st.stars.iter().position(|s| s.name == st.current).unwrap_or(0);
+            for (i, s) in st.stars.iter().take(n).enumerate() {
+                let sx = x0 + 6.0 + STAR_PITCH * (i as f32 + 0.5);
+                self.star_x.push(sx);
+                let lift = if self.hover_star == Some(i) { 1.0 } else { 0.0 };
+                if i == cur {
+                    cv.round_rect(sx - 17.0, cy - 17.0, 34.0, 34.0, 17.0, rgba(p.star, 0.06));
+                    cv.round_rect(sx - 12.0, cy - 12.0, 24.0, 24.0, 12.0, rgba(p.star, 0.10));
+                    cv.sparkle(sx, cy, 11.5, rgba(p.text, 1.0));
+                } else {
+                    let halo = 0.03 + 0.012 * ((i * 5) % 4) as f32; // each one a slightly different halo
+                    cv.round_rect(sx - 9.0, cy - 9.0, 18.0, 18.0, 9.0, rgba(p.star, halo + 0.03 * lift));
+                    cv.sparkle(sx, cy, 5.5 + 1.5 * lift, rgba(p.text, if lift > 0.0 { 0.95 } else if s.windows > 0 { 0.8 } else { 0.55 }));
+                }
+                self.hit(sx - STAR_PITCH / 2.0, STAR_PITCH, Act::Goto(i));
+            }
         }
 
         // the name of the star the pointer is on, floating under it
@@ -980,6 +999,12 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_stars_make_way_for_a_wide_side() {
+        assert_eq!(super::mid_x(1920.0, 420.0, 300.0, 1300.0), 750.0);
+        assert_eq!(super::mid_x(1536.0, 420.0, 230.0, 850.0), 420.0);
+    }
 
     #[test]
     fn a_stars_name_stays_on_the_bar() {
