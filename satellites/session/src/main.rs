@@ -6,8 +6,9 @@
 use std::process::Command;
 
 use seiza_common::{
-    palette::{palette, rgba},
     draw::{load_font, Canvas, Rgba, Text},
+    kit,
+    palette::{palette, rgba},
     STAR_COLORS,
 };
 use smithay_client_toolkit::{
@@ -33,8 +34,12 @@ use smithay_client_toolkit::{
     shm::{slot::SlotPool, Shm, ShmHandler},
 };
 
-const BTN: f32 = 150.0;
-const GAP: f32 = 28.0;
+const BTN: f32 = 130.0; // a card
+const GAP: f32 = 16.0;
+const PAD: f32 = 28.0; // window edge to cards
+const TOP: f32 = 72.0; // room for the title
+const FOOT: f32 = 44.0; // room for what the keys do
+const WIN: (f32, f32) = (2.0 * PAD + 5.0 * BTN + 4.0 * GAP, TOP + BTN + FOOT + 8.0);
 const BTN_LEFT: u32 = 0x110;
 
 struct Action {
@@ -138,83 +143,129 @@ struct Session {
     hover: Option<usize>,
     error: Option<String>,
     text: Text,
+    title: Text,
+    small: Text,
+    anim: kit::Anim,
+    shown: f32,              // the visibility last drawn
+    content: Option<Canvas>, // the window at full visibility, redrawn only when it changes
 }
 
 impl Session {
+    /// The window's top left corner.
+    fn origin(&self) -> (f32, f32) {
+        (((self.width as f32 - WIN.0) / 2.0).round(), ((self.height as f32 - WIN.1) / 2.0).round())
+    }
+
     fn button_x(&self, i: usize) -> f32 {
-        let total = ACTIONS.len() as f32 * BTN + (ACTIONS.len() - 1) as f32 * GAP;
-        (self.width as f32 - total) / 2.0 + i as f32 * (BTN + GAP)
+        self.origin().0 + PAD + i as f32 * (BTN + GAP)
     }
 
     fn button_y(&self) -> f32 {
-        (self.height as f32 - BTN) / 2.0
+        self.origin().1 + TOP
     }
 
     fn hit(&self, x: f32, y: f32) -> Option<usize> {
         (0..ACTIONS.len()).find(|&i| x >= self.button_x(i) && x < self.button_x(i) + BTN && y >= self.button_y() && y < self.button_y() + BTN)
     }
 
-    fn render(&mut self) -> Canvas {
+    fn window(&mut self) -> Canvas {
+        let p = palette();
         let (w, h) = (self.width as usize, self.height as usize);
-        let mut cv = Canvas { w, h, px: vec![0; w * h] };
-        cv.round_rect(0.0, 0.0, w as f32, h as f32, 0.0, rgba(palette().sky, 0.82));
-        let ink: Rgba = rgba(palette().text, 1.0);
-        let dim: Rgba = rgba(palette().text, 0.6);
+        let (ox, oy) = self.origin();
+        let mut cv = kit::window_plate(w, h, (ox, oy), WIN, FOOT);
+        self.title.draw(&mut cv, ox + PAD, oy + 46.0, "good night?", rgba(p.text, 0.95));
+        let ink: Rgba = rgba(p.text, 1.0);
+        let dim: Rgba = rgba(p.text, 0.45);
         let y = self.button_y();
         for (i, a) in ACTIONS.iter().enumerate() {
             let x = self.button_x(i);
             let col = STAR_COLORS[i % 6];
+            let icon: Rgba = [col[0], col[1], col[2], 1.0];
             let armed = self.menu.armed == Some(i);
             let lit = armed || self.hover == Some(i);
-            if armed {
-                cv.round_rect(x - 3.0, y - 3.0, BTN + 6.0, BTN + 6.0, 31.0, [col[0], col[1], col[2], 0.95]);
-                cv.round_rect(x, y, BTN, BTN, 28.0, rgba(palette().panel, 1.0));
+            if lit {
+                // gold for the one under the pointer, its own colour once it waits for the second press
+                let edge = if armed { icon } else { rgba(p.star, 0.9) };
+                cv.round_rect(x - 2.0, y - 2.0, BTN + 4.0, BTN + 4.0, kit::CARD_R + 2.0, edge);
             }
-            cv.round_rect(x, y, BTN, BTN, 28.0, [col[0], col[1], col[2], if lit { 0.42 } else { 0.16 }]);
-            let (cx, cy) = (x + BTN / 2.0, y + BTN / 2.0 - 16.0);
-            let icon: Rgba = [col[0], col[1], col[2], 1.0];
+            cv.round_rect(x, y, BTN, BTN, kit::CARD_R, rgba(p.text, 0.10));
+            cv.round_rect(x + 1.0, y + 1.0, BTN - 2.0, BTN - 2.0, kit::CARD_R - 1.0, rgba(p.panel, 1.0));
+            cv.round_rect(x + 1.0, y + 1.0, BTN - 2.0, BTN - 2.0, kit::CARD_R - 1.0, rgba(p.text, if lit { 0.08 } else { 0.035 }));
+            let (cx, cy) = (x + BTN / 2.0, y + 44.0);
             match i {
-                0 => cv.icon_lock(cx, cy, 24.0, icon),
-                1 => cv.icon_logout(cx, cy, 24.0, icon),
-                2 => cv.icon_restart(cx, cy, 24.0, icon),
-                3 => cv.icon_power(cx, cy, 24.0, icon),
-                _ => cv.icon_chip(cx, cy, 24.0, icon),
+                0 => cv.icon_lock(cx, cy, 20.0, icon),
+                1 => cv.icon_logout(cx, cy, 20.0, icon),
+                2 => cv.icon_restart(cx, cy, 20.0, icon),
+                3 => cv.icon_power(cx, cy, 20.0, icon),
+                _ => cv.icon_chip(cx, cy, 20.0, icon),
             }
             let label = if armed { "Confirm?" } else { a.label };
             let tw = self.text.width(label);
-            self.text.draw(&mut cv, x + (BTN - tw) / 2.0, y + BTN - 34.0, label, if armed { icon } else { ink });
+            self.text.draw(&mut cv, x + (BTN - tw) / 2.0, y + 94.0, label, if armed { icon } else { ink });
             let hint = a.key.to_uppercase();
-            let hw = self.text.width(&hint);
-            self.text.draw(&mut cv, x + (BTN - hw) / 2.0, y + BTN - 12.0, &hint, dim);
+            let hw = self.small.width(&hint);
+            self.small.draw(&mut cv, x + (BTN - hw) / 2.0, y + 114.0, &hint, dim);
         }
-        let msg = self.error.clone().unwrap_or_else(|| "click or press the letter  ·  dangerous ones ask twice  ·  Esc closes".to_string());
-        let mw = self.text.width(&msg);
+        let msg = self.error.clone().unwrap_or_else(|| "click or press the letter  -  dangerous ones ask twice  -  esc to close".to_string());
+        let mw = self.small.width(&msg);
         let color = if self.error.is_some() { [1.0, 0.5, 0.5, 1.0] } else { dim };
-        self.text.draw(&mut cv, (w as f32 - mw) / 2.0, y + BTN + 56.0, &msg, color);
+        self.small.draw(&mut cv, ox + (WIN.0 - mw) / 2.0, oy + WIN.1 - 14.0, &msg, color);
+        cv
+    }
+
+    /// One frame at visibility `e`: the dimmed screen fades, the window slides up into place over it.
+    fn render(&mut self, e: f32) -> Canvas {
+        let (w, h) = (self.width as usize, self.height as usize);
+        if self.content.is_none() {
+            self.content = Some(self.window());
+        }
+        let mut cv = Canvas { w, h, px: vec![0; w * h] };
+        cv.round_rect(0.0, 0.0, w as f32, h as f32, 0.0, rgba(palette().sky, 0.82 * e));
+        let oy = self.origin().1;
+        cv.over(&kit::appear(self.content.as_ref().expect("drawn above"), e, (oy as usize).saturating_sub(24)..(oy + WIN.1) as usize + 24), 0, 0);
         cv
     }
 
     fn activate(&mut self, i: usize) {
         match self.menu.press(i) {
-            Step::Armed => self.dirty = true,
+            Step::Armed => self.redraw(),
             Step::Run(i) => match run(&ACTIONS[i]) {
-                Ok(()) => self.exit = true,
+                Ok(()) => self.exit = true, // at once: the screen is about to go
                 Err(e) => {
                     self.error = Some(e);
                     self.menu.armed = None;
-                    self.dirty = true;
+                    self.redraw();
                 }
             },
         }
     }
 
+    /// What the window shows has changed.
+    fn redraw(&mut self) {
+        self.content = None;
+        self.dirty = true;
+    }
+
     fn draw(&mut self, qh: &QueueHandle<Self>) {
-        if !self.configured || self.frame_pending || !self.dirty {
+        if !self.configured || self.frame_pending {
+            return;
+        }
+        let dump = std::env::var("SEIZA_SESSION_DUMP");
+        self.anim.open();
+        let (mut e, moving, closed) = self.anim.visibility();
+        if dump.is_ok() {
+            e = 1.0;
+        }
+        if closed {
+            self.exit = true;
+        }
+        if self.exit || !(self.dirty || moving || e != self.shown) {
             return;
         }
         self.dirty = false;
-        let cv = self.render();
-        if let Ok(path) = std::env::var("SEIZA_SESSION_DUMP") { // debugging aid: write the menu as PPM and quit
+        self.shown = e;
+        let cv = self.render(e);
+        if let Ok(path) = dump { // debugging aid: write the menu as PPM and quit
             let mut ppm = format!("P6 {} {} 255\n", cv.w, cv.h).into_bytes();
             ppm.extend(cv.px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]));
             std::fs::write(path, ppm).unwrap();
@@ -269,7 +320,7 @@ impl LayerShellHandler for Session {
         }
         (self.width, self.height) = size;
         self.configured = true;
-        self.dirty = true;
+        self.redraw();
         self.draw(qh);
     }
 }
@@ -303,9 +354,12 @@ impl SeatHandler for Session {
 impl KeyboardHandler for Session {
     fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32, _: &[u32], _: &[Keysym]) {}
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32) {}
-    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
+    fn press_key(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
+        if self.anim.is_closing() {
+            return;
+        }
         if event.keysym == Keysym::Escape {
-            self.exit = true;
+            self.anim.close();
         } else if event.keysym == Keysym::Return {
             if let Some(i) = self.menu.armed {
                 self.activate(i);
@@ -313,6 +367,7 @@ impl KeyboardHandler for Session {
         } else if let Some(i) = event.utf8.as_deref().and_then(|k| ACTIONS.iter().position(|a| a.key == k.to_lowercase())) {
             self.activate(i);
         }
+        self.draw(qh); // no frame is on its way once the window is at rest
     }
     fn repeat_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
     fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
@@ -322,23 +377,24 @@ impl KeyboardHandler for Session {
 impl PointerHandler for Session {
     fn pointer_frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for e in events {
-            if &e.surface != self.layer.wl_surface() {
+            if self.anim.is_closing() || &e.surface != self.layer.wl_surface() {
                 continue;
             }
             let hit = self.hit(e.position.0 as f32, e.position.1 as f32);
             match e.kind {
                 PointerEventKind::Motion { .. } | PointerEventKind::Enter { .. } if hit != self.hover => {
                     self.hover = hit;
-                    self.dirty = true;
+                    self.redraw();
                     self.draw(qh);
                 }
                 PointerEventKind::Press { button: BTN_LEFT, .. } => match hit {
                     Some(i) => self.activate(i),
-                    None => self.exit = true, // a click outside closes the menu
+                    None => self.anim.close(), // a click outside closes the menu
                 },
                 _ => {}
             }
         }
+        self.draw(qh);
     }
 }
 
@@ -393,7 +449,12 @@ fn main() {
         menu: Menu::default(),
         hover: None,
         error: None,
-        text: Text::new(load_font(), 18.0),
+        text: Text::new(load_font(), 15.0),
+        title: Text::new(load_font(), 22.0),
+        small: Text::new(load_font(), 13.0),
+        anim: kit::Anim::default(),
+        shown: 0.0,
+        content: None,
     };
 
     while !app.exit {
