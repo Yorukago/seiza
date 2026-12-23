@@ -6,6 +6,9 @@ use std::{collections::HashMap, sync::OnceLock};
 
 pub type Rgb = [f32; 3];
 
+/// A nearly empty battery. Fixed, not from the wallpaper: a warning has to read as red.
+pub const LOW_RED: Rgb = [0.95, 0.38, 0.38];
+
 pub struct Palette {
     pub sky: Rgb,   // background
     pub panel: Rgb, // bar, menus: the sky lifted a little toward dust

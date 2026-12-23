@@ -6,7 +6,7 @@ use std::time::Instant;
 use seiza_common::{
     draw::{blend, fit, shared_font, Canvas, Rgba, Text},
     local_time, nowline,
-    palette::{palette, rgba},
+    palette::{LOW_RED, palette, rgba},
 };
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -103,7 +103,7 @@ fn battery_pill(cv: &mut Canvas, text: &mut Text, pct: u32, charging: bool) {
     let (x, y) = (cv.w as f32 - margin - w, cv.h as f32 - margin - h);
     cv.round_rect(x - 1.0, y - 1.0, w + 2.0, h + 2.0, h / 2.0 + 1.0, rgba(p.star, 0.35));
     cv.round_rect(x, y, w, h, h / 2.0, rgba(p.panel, 1.0));
-    let fill = if charging { p.ice } else if pct <= 15 { p.pink } else { p.star };
+    let fill = if charging { p.ice } else if pct <= 20 { LOW_RED } else { p.star };
     let (bx, cy) = (x + 20.0, y + h / 2.0);
     cv.round_rect(bx, cy - 7.0, 24.0, 14.0, 3.5, rgba(p.text, 0.55)); // shell
     cv.round_rect(bx + 1.5, cy - 5.5, 21.0, 11.0, 2.5, rgba(p.panel, 1.0));

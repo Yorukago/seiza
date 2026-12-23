@@ -9,7 +9,7 @@ use std::{process::Command, sync::{Arc, Mutex, mpsc}, thread, time::{Duration, I
 use seiza_common::{
     local_time,
     sys::{read_battery, read_cpu_counters, read_load, read_ram_pct, read_temp},
-    palette::{palette, rgba},
+    palette::{LOW_RED, palette, rgba},
     draw::{shared_font, Canvas, Rgba, Text},
     State,
 };
@@ -55,6 +55,27 @@ const BTN_RIGHT: u32 = 0x111;
 const BTN_MIDDLE: u32 = 0x112;
 const MENU_TOP: f32 = 8.0 + ISLAND_H as f32 + 4.0; // just under the bar
 const TICK: Duration = Duration::from_millis(250);
+
+/// The time line of `upower -i`, as the bar words it. None while upower has no estimate (full, or just unplugged).
+fn time_left(upower: &str) -> Option<String> {
+    let (value, what) = upower.lines().find_map(|l| {
+        let l = l.trim();
+        l.strip_prefix("time to empty:").map(|v| (v, "left")).or_else(|| l.strip_prefix("time to full:").map(|v| (v, "to full")))
+    })?;
+    let (n, unit) = value.trim().split_once(' ')?;
+    let n: f32 = n.parse().ok()?;
+    let mins = (if unit == "hours" { n * 60.0 } else { n }).round() as u32;
+    Some(match mins / 60 {
+        0 => format!("{mins}m {what}"),
+        h => format!("{h}h {}m {what}", mins % 60),
+    })
+}
+
+/// Asks upower, which keeps the history an estimate needs (some laptops do not report their draw in /sys).
+fn estimate() -> String {
+    let out = Command::new("upower").args(["-i", "/org/freedesktop/UPower/devices/DisplayDevice"]).env("LC_ALL", "C").output();
+    out.ok().and_then(|o| time_left(&String::from_utf8_lossy(&o.stdout))).unwrap_or_else(|| "no estimate".into())
+}
 
 fn date_text() -> String {
     local_time(c"%a %d %b")
@@ -240,6 +261,8 @@ struct Bar {
     text: Text,
     hits: Vec<(f32, f32, Act)>, // x range of each clickable part
     battery: Option<(u32, bool)>,
+    batt_hit: (f32, f32), // hovering it adds the time estimate
+    batt_time: Option<String>, // that estimate, while the pointer is on it
     volume: Option<(u32, bool)>,
     last_poll: Option<Instant>,
     unread: usize, // notifications the panel has not shown yet: a dot on the network icons, which open it
@@ -376,7 +399,7 @@ impl Bar {
             *rx
         };
         self.tray_hits.clear();
-        (self.net_hit, self.bt_hit) = ((0.0, 0.0), (0.0, 0.0));
+        (self.net_hit, self.bt_hit, self.batt_hit) = ((0.0, 0.0), (0.0, 0.0), (0.0, 0.0));
         let icons = self.tray.as_ref().map(|t| t.items.lock().unwrap().clone()).unwrap_or_default();
         if !icons.is_empty() {
             let tw = icons.len() as f32 * (tray::ICON as f32 + 6.0) - 6.0;
@@ -424,14 +447,19 @@ impl Bar {
             self.hit(x + 20.0, 34.0, Act::Mic);
         }
         if let Some((pct, charging)) = self.battery.filter(|_| self.show.battery) {
-            let label = format!("{pct}%");
-            let x = seg(&mut rx, &mut any, &mut rc, 28.0 + 8.0 + self.text.width(&label));
-            let fill: Rgba = if charging { rgba(p.ice, 1.0) } else if pct <= 15 { rgba(p.pink, 1.0) } else { accent };
+            let label = match &self.batt_time {
+                Some(time) => format!("{pct}% · {time}"),
+                None => format!("{pct}%"),
+            };
+            let bw = 28.0 + 8.0 + self.text.width(&label);
+            let x = seg(&mut rx, &mut any, &mut rc, bw);
+            self.batt_hit = (x - 12.0, x + bw + 12.0);
+            let fill: Rgba = if charging { rgba(p.ice, 1.0) } else if pct <= 20 { rgba(LOW_RED, 1.0) } else { accent };
             rc.round_rect(x, cy - 6.0, 22.0, 12.0, 3.0, rgba(p.text, 0.6)); // shell
             rc.round_rect(x + 1.5, cy - 4.5, 19.0, 9.0, 2.0, rgba(p.panel, 1.0));
             rc.round_rect(x + 22.0, cy - 2.5, 2.0, 5.0, 1.0, rgba(p.text, 0.6)); // nub
             rc.round_rect(x + 2.5, cy - 3.5, (17.0 * pct as f32 / 100.0).max(1.0), 7.0, 1.5, fill);
-            self.text.draw(&mut rc, x + 32.0, base, &label, ink);
+            self.text.draw(&mut rc, x + 32.0, base, &label, if pct <= 20 && !charging { fill } else { ink });
         }
         self.vol_hit = (0.0, 0.0);
         if let Some((pct, muted)) = self.volume.filter(|_| self.show.volume) {
@@ -579,6 +607,9 @@ impl Bar {
             let load = load.map(|l| (l * 100.0).round() / 100.0);
             if (battery, cpu, ram, temp, load) != (self.battery, self.cpu, self.ram, self.temp, self.load) {
                 (self.battery, self.cpu, self.ram, self.temp, self.load) = (battery, cpu, ram, temp, load);
+                if self.batt_time.is_some() {
+                    self.batt_time = Some(estimate()); // plugged in, unplugged or drained a step
+                }
                 self.dirty = true;
             }
         }
@@ -705,6 +736,7 @@ impl PointerHandler for Bar {
                 PointerEventKind::Leave { .. } => {
                     self.left_at = Some(Instant::now());
                     self.set_hover(None);
+                    self.dirty |= self.batt_time.take().is_some();
                 }
                 PointerEventKind::Motion { .. } => {
                     let x = e.position.0 as f32;
@@ -713,6 +745,12 @@ impl PointerHandler for Bar {
                         _ => None,
                     });
                     self.set_hover(on);
+                    // the label grows leftwards, so the pointer stays inside it
+                    let over = x >= self.batt_hit.0 && x < self.batt_hit.1;
+                    if over != self.batt_time.is_some() {
+                        self.batt_time = over.then(estimate);
+                        self.dirty = true;
+                    }
                 }
                 _ => {}
             }
@@ -844,6 +882,8 @@ fn main() {
         text: Text::new(shared_font(), FONT_PX),
         hits: Vec::new(),
         battery: None,
+        batt_hit: (0.0, 0.0),
+        batt_time: None,
         volume: None,
         last_poll: None,
         unread: 0,
@@ -946,5 +986,16 @@ mod tests {
         assert_eq!(tip_box(500.0, 76.0, 1000.0), (450.0, 100.0), "centred under the star");
         assert_eq!(tip_box(10.0, 76.0, 1000.0).0, 0.0, "not off the left edge");
         assert_eq!(tip_box(995.0, 76.0, 1000.0).0, 900.0, "not off the right edge");
+    }
+}
+
+#[cfg(test)]
+mod battery_tests {
+    #[test]
+    fn upower_times_read_as_hours_and_minutes() {
+        let t = super::time_left;
+        assert_eq!(t("    state: discharging\n    time to empty:       18.0 minutes\n").as_deref(), Some("18m left"));
+        assert_eq!(t("    time to full:        2.3 hours").as_deref(), Some("2h 18m to full"));
+        assert_eq!(t("    state: fully-charged\n"), None);
     }
 }
