@@ -54,8 +54,22 @@ pub struct Page {
     pub cards: Vec<Card>,
 }
 
+/// seiza.kdl keeps night warmth in kelvin (lower is redder); the slider shows it as 0..100%, 100% being 2000 K.
+fn warmth(kelvin: &str) -> f32 {
+    match kelvin.parse::<f32>() {
+        Ok(k) if k > 0.0 => ((6500.0 - k) / 45.0).clamp(0.0, 100.0).round(),
+        _ => 0.0,
+    }
+}
+
 /// A slider's value as it is written beside it: idle timers are kept in seconds but read as time.
 fn shown(id: &str, val: &str) -> String {
+    if id == "night/temp" {
+        return match warmth(val) {
+            w if w == 0.0 => "off".into(),
+            w => format!("{w}%"),
+        };
+    }
     match val.parse::<u32>() {
         _ if !id.starts_with("idle/") => val.to_string(),
         Ok(0) => "never".into(),
@@ -180,7 +194,7 @@ pub fn pages() -> Vec<Page> {
             ]),
             card("night light", vec![
                 tog("night/enabled", "night light", "warms the screens on the schedule below", "1"),
-                row("night/temp", "warmth", "kelvin at full warmth, like 3400; 0 is off", Ctl::Slider(0.0, 6500.0, 100.0), "0"),
+                row("night/temp", "warmth", "how warm the screens get on the schedule, 0 is off", Ctl::Slider(0.0, 100.0, 5.0), "0"),
                 row("night/from", "warms from", "as HH:MM", Ctl::Path, "20:00"),
                 row("night/to", "cools from", "as HH:MM", Ctl::Path, "07:00"),
             ]),
@@ -721,7 +735,7 @@ impl Ui {
         let (cx, _, cw, _) = p.ctl_box;
         let t = ((bx - cx) / cw).clamp(0.0, 1.0);
         let v = ((min + (max - min) * t) / step).round() * step;
-        let v = if p.id == "night/temp" && v > 0.0 { v.max(1000.0) } else { v }; // below 1000 K the compositor clamps to it
+        let v = if p.id == "night/temp" && v > 0.0 { 6500.0 - v * 45.0 } else { v }; // percent back to kelvin
         self.set(p.id, if step.fract() == 0.0 { format!("{v}") } else { format!("{v:.2}") })
     }
 
@@ -1007,7 +1021,8 @@ impl Ui {
         let val = self.values[r.id].clone();
         match r.ctl {
             Ctl::Slider(min, max, _) => {
-                let t = ((val.parse::<f32>().unwrap_or(min) - min) / (max - min)).clamp(0.0, 1.0);
+                let at = if r.id == "night/temp" { warmth(&val) } else { val.parse().unwrap_or(min) };
+                let t = ((at - min) / (max - min)).clamp(0.0, 1.0);
                 let my = cy + ch / 2.0;
                 self.t13.draw(cv, r.row.0 + INNER, my + 5.0, &shown(r.id, &val), rgba(p.text, 0.7));
                 cv.round_rect(cx, my - 2.0, cw, 4.0, 2.0, rgba(p.text, 0.12));
@@ -1179,7 +1194,12 @@ mod tests {
             let (w, h) = SCREEN;
             let (cx, cy, cw, ch) = ui.control_at("night/temp");
             ui.press(cx + cw * 0.05, cy + ch / 2.0, w, h, false);
-            assert_eq!(ui.values["night/temp"], "1000", "the compositor reads anything from 1 to 999 as 1000");
+            assert_eq!(ui.values["night/temp"], "6275", "5% is barely warm");
+            ui.press(cx + cw, cy + ch / 2.0, w, h, false);
+            assert_eq!(ui.values["night/temp"], "2000", "100% is the warmest");
+            for (kelvin, text) in [("0", "off"), ("6500", "off"), ("4600", "42%"), ("1000", "100%")] {
+                assert_eq!(shown("night/temp", kelvin), text);
+            }
             ui.press(cx, cy + ch / 2.0, w, h, false);
             assert_eq!(ui.values["night/temp"], "0", "off stays reachable");
             ui.set("look/font", "x".into());
