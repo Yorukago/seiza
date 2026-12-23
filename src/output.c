@@ -48,6 +48,31 @@ struct wlr_buffer *corner_make(int r, bool flip_x, bool flip_y) {
 	return &cb->base;
 }
 
+/* An overview star: an antialiased four-point sparkle, size x size, in one colour. */
+struct wlr_buffer *star_make(int size, const float color[3]) {
+	struct corner_buf *cb = calloc(1, sizeof(*cb) + sizeof(uint32_t) * size * size);
+	cb->r = size;
+	wlr_buffer_init(&cb->base, &corner_impl, size, size);
+	double half = size / 2.0;
+	for (int y = 0; y < size; y++) {
+		for (int x = 0; x < size; x++) {
+			int in = 0;
+			for (int s = 0; s < 16; s++) { /* 4x4 samples per pixel */
+				double dx = fabs(x + (s % 4 + 0.5) / 4 - half) / half;
+				double dy = fabs(y + (s / 4 + 0.5) / 4 - half) / half;
+				in += pow(dx, 0.6) + pow(dy, 0.6) <= 1.0; /* below 1 the sides curve inwards */
+			}
+			double a = in / 16.0;
+			uint32_t px = (uint32_t)lround(a * 255) << 24; /* premultiplied */
+			for (int c = 0; c < 3; c++) {
+				px |= (uint32_t)lround(color[c] * a * 255) << (16 - 8 * c);
+			}
+			cb->px[y * size + x] = px;
+		}
+	}
+	return &cb->base;
+}
+
 /* Create the corners on first use, then (re)place them on this output's edges. */
 void place_corners(struct tinywl_output *output) {
 	struct tinywl_server *server = output->server;

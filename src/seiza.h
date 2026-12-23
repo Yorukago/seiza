@@ -101,7 +101,8 @@ struct star {
 	double cx, cy; /* center of the star's territory */
 	struct wlr_scene_tree *marker;
 	struct wlr_scene_rect *frame[4];
-	struct wlr_scene_rect *dot;
+	struct wlr_scene_buffer *dot;
+	int dot_lit; /* drawn white for hover (1), in its colour (0), not yet (-1) */
 	float color[4];
 	char apps[CSTAR_APPS_MAX][256]; /* remembered launch commands (never auto-launched) */
 	int napps;
@@ -347,6 +348,7 @@ void enter_overview(struct tinywl_output *o);
 struct star *star_create(struct tinywl_server *server);
 void persist_save(struct tinywl_server *server);
 void star_new_name(struct tinywl_server *server, char name[32]);
+struct wlr_buffer *star_make(int size, const float color[3]);
 struct star *star_create_at(struct tinywl_server *server, const char *name,
 		double cx, double cy);
 int grid_slot(struct tinywl_server *server, double *cx, double *cy);

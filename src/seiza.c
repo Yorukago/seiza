@@ -161,7 +161,7 @@ void update_border(struct tinywl_toplevel *tl) {
 
 /* SEIZA stars. Territory size and grid spacing, in world units. New stars are
  * placed on a 3-column grid, left to right, then down. */
-#define STAR_DOT 12    /* screen px, constant at any zoom */
+#define STAR_DOT 24    /* screen px, constant at any zoom */
 
 /* Place a star's dot for the camera of the output in the constellation view; brighten it if hovered. */
 static void layout_star(struct tinywl_server *server, struct star *s) {
@@ -175,16 +175,18 @@ static void layout_star(struct tinywl_server *server, struct star *s) {
 	double lx, ly;
 	cam_to_layout(&o->cam, ob.x, ob.y, s->cx, s->cy, &lx, &ly);
 	int cx = lround(lx), cy = lround(ly);
-	float c[4] = {s->color[0], s->color[1], s->color[2], 1.0f};
-	if (server->hover_star == s) {
-		c[0] = c[1] = c[2] = 1.0f;
-	}
 	for (int i = 0; i < 4; i++) { /* the territory box is not drawn: the constellation view is dots */
 		wlr_scene_node_set_enabled(&s->frame[i]->node, false);
 	}
-	wlr_scene_rect_set_size(s->dot, STAR_DOT, STAR_DOT);
+	int lit = server->hover_star == s;
+	if (lit != s->dot_lit) { /* the pixels are redrawn only when the colour changes */
+		static const float white[3] = {1, 1, 1};
+		struct wlr_buffer *star = star_make(STAR_DOT, lit ? white : s->color);
+		wlr_scene_buffer_set_buffer(s->dot, star);
+		wlr_buffer_drop(star);
+		s->dot_lit = lit;
+	}
 	wlr_scene_node_set_position(&s->dot->node, cx - STAR_DOT / 2, cy - STAR_DOT / 2);
-	wlr_scene_rect_set_color(s->dot, c);
 }
 
 /* Make a star at a world position. Its color follows its creation order. */
@@ -205,7 +207,8 @@ struct star *star_create_at(struct tinywl_server *server, const char *name,
 	for (int i = 0; i < 4; i++) {
 		s->frame[i] = wlr_scene_rect_create(s->marker, 0, 0, none);
 	}
-	s->dot = wlr_scene_rect_create(s->marker, 0, 0, none);
+	s->dot = wlr_scene_buffer_create(s->marker, NULL);
+	s->dot_lit = -1; /* no pixels yet */
 	wl_list_insert(server->stars.prev, &s->link);
 	layout_star(server, s);
 	return s;
