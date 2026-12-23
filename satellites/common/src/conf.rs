@@ -154,7 +154,7 @@ pub const OPTS: &[Opt] = &[
     o("idle", "dim", Num(0.0, 86400.0), "0", "seconds without input until the screen dims; 0 is never"),
     o("idle", "lock", Num(0.0, 86400.0), "0", "seconds without input until the screen locks; 0 is never"),
     o("idle", "off", Num(0.0, 86400.0), "0", "seconds without input until the screens switch off; 0 is never"),
-    o("panel", "corner", Pick(&["top-right", "top-left", "bottom-right", "bottom-left", "off"]), "top-right", "the screen corner that opens the panel when the pointer rests there; Super+p always does"),
+    o("panel", "corner", Pick(&["top-right", "top-left", "bottom-right", "bottom-left", "off"]), "top-right", "the screen corner that opens the panel when the pointer rests there; Super+d always does"),
     o("panel", "weather", Flag, "off", "a weather card in the panel (asks wttr.in; uses the weather place and units)"),
     o("panel", "calendar", Flag, "off", "this month's calendar in the panel"),
     o("panel", "dwell", Num(0.0, 2000.0), "150", "milliseconds the pointer rests in the corner first"),

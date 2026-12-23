@@ -13,12 +13,28 @@ check() { # check <program> <what needs it> <arch package>
 	fi
 }
 
+font() { # font <fc-list pattern> <what needs it> <arch package>
+	if fc-list "$1" 2>/dev/null | grep -q .; then
+		printf '  ok       %s\n' "$1"
+	else
+		printf '  MISSING  %-14s %s (package: %s)\n' "$1" "$2" "$3"
+		missing=$((missing + 1))
+	fi
+}
+
 echo "seiza doctor"
+check kitty         "the default terminal (or set your own in settings)" kitty
+check Xwayland      "X11 programs"                       xorg-xwayland
+check fc-match      "finding fonts"                      fontconfig
+check notify-send   "notifications from seiza itself"    libnotify
 check wpctl         "volume: bar, panel, osd, media keys" wireplumber
 check playerctl     "media card, bar play button"        playerctl
 check nmcli         "wifi in the bar and panel"          networkmanager
 check bluetoothctl  "bluetooth in the bar and panel"     bluez-utils
 check brightnessctl "brightness slider and keys"         brightnessctl
+check mpv           "the wonder music player"            mpv
+check yt-dlp        "music search and playback in wonder" yt-dlp
+check upower        "battery time estimate (laptops)"    upower
 check curl          "weather, feeds, voyager, wonder covers" curl
 check wl-copy       "clipboard history, screenshots" wl-clipboard
 check wl-paste      "clipboard history"                  wl-clipboard
@@ -29,10 +45,13 @@ check wf-recorder   "screen recording"                   wf-recorder
 check magick        "picture thumbnails, cover art"      imagemagick
 check wallust       "colors from a picture"              "wallust (or cargo install wallust)"
 check checkupdates  "updates card"                       pacman-contrib
+font "Maple Mono NF"         "the look of every part of seiza" "maplemono-nf, from the AUR"
+font ":lang=ja"              "japanese text"                  noto-fonts-cjk
+font "Noto Color Emoji"      "emoji"                          noto-fonts-emoji
 
 if [ "$missing" -eq 0 ]; then
 	echo "all good"
 else
-	echo "$missing missing: the matching cards or buttons just stay empty"
+	echo "$missing missing: whatever needs them will not work"
 	exit 1
 fi
