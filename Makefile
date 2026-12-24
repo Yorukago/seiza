@@ -115,6 +115,7 @@ endif
 	install -Dm755 scripts/seiza-shot $(BIN)/seiza-shot
 	install -Dm755 scripts/seiza-pick $(BIN)/seiza-pick
 	install -Dm755 scripts/seiza-doctor $(BIN)/seiza-doctor
+	install -Dm755 scripts/seiza-report $(BIN)/seiza-report
 	install -Dm755 scripts/seiza-wallpaper $(BIN)/seiza-wallpaper
 	install -Dm755 scripts/seiza-clip-store $(BIN)/seiza-clip-store
 	install -Dm644 scripts/wallust/wallust.toml $(SHARE)/seiza/wallust/wallust.toml

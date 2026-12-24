@@ -120,6 +120,10 @@ The interface font is [Maple Mono NF](https://github.com/subframe7536/maple-font
 pick any installed font.
 
 After installing, `seiza doctor` lists what is missing.
+
+If something breaks, `seiza report` writes `~/seiza-report.txt` with the logs,
+graphics card and missing programs. Read it, then attach it to an
+[issue](https://github.com/Yorukago/seiza/issues).
 </details>
 
 ### 2. Build and try it in a window

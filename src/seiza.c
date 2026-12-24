@@ -742,6 +742,12 @@ int main(int argc, char *argv[]) {
 		perror("seiza-doctor (is it installed? make install)");
 		return 127;
 	}
+	/* `seiza report` writes a file to send with a bug report; also without a running compositor. */
+	if (argc == 2 && !strcmp(argv[1], "report")) {
+		execlp("seiza-report", "seiza-report", (char *)NULL);
+		perror("seiza-report (is it installed? make install)");
+		return 127;
+	}
 	/* `seizactl <command>` (a link to this binary) is the same as `seiza <command>`. */
 	const char *prog = strrchr(argv[0], '/');
 	if (!strcmp(prog ? prog + 1 : argv[0], "seizactl")) {

@@ -1,0 +1,38 @@
+#!/bin/sh
+# seiza-report: gather what is needed to look into a problem into one file, to send with a bug report.
+out="${1:-$HOME/seiza-report.txt}"
+state="${XDG_STATE_HOME:-$HOME/.local/state}/seiza"
+here=$(dirname "$(readlink -f "$0")")
+
+section() { printf '\n== %s ==\n' "$1"; }
+
+log() { # log <file> <title>
+	section "$2"
+	if [ ! -s "$1" ]; then
+		echo "none"
+		return
+	fi
+	# errors repeat every frame, so each distinct one is listed once with its count
+	echo "errors, most frequent first:"
+	grep -F '[ERROR]' "$1" | sed 's/^[0-9:.]* //' | sort | uniq -c | sort -rn | head -n 20
+	echo "start:"
+	head -n 40 "$1"
+	echo "end:"
+	tail -n 60 "$1"
+}
+
+{
+	section "seiza"
+	pacman -Q seiza-git 2>/dev/null || git -C "$(cat "$here/../share/seiza/source" 2>/dev/null)" log -1 --format='source %h %cs' 2>/dev/null || echo "version unknown"
+	uname -sr
+	grep PRETTY_NAME /etc/os-release
+	section "graphics"
+	lspci -k 2>/dev/null | grep -A3 -Ei 'vga|3d controller' || echo "lspci is not installed (package: pciutils)"
+	section "doctor"
+	"$here/seiza-doctor"
+	log "$state/seiza.log" "this run (seiza.log)"
+	log "$state/seiza.log.old" "previous run (seiza.log.old)"
+} 2>&1 | sed "s|$HOME|~|g" >"$out" || exit 1
+
+echo "wrote $out"
+echo "Read it before sharing: it holds program output, which can name files and apps."
