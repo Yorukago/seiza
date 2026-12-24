@@ -65,16 +65,17 @@ night sky and the stars. So I called her Seiza, after the constellations.
 ### Arch and Arch-based: build the package
 
 ```sh
-sudo pacman -S --needed git base-devel
+sudo pacman -S --needed git
 git clone https://github.com/Yorukago/seiza.git
-cd seiza/packaging/arch
-makepkg -si
+cd seiza
+./install.sh
 ```
 
-This installs `seiza-git` with its dependencies and the HueHaven palettes. Log
-out and pick **Seiza** on the login screen, or run `seiza` from a text console.
-`seiza doctor` lists any optional programs you are missing. It is not on the AUR
-yet.
+This installs `seiza-git` with its dependencies, the HueHaven palettes and the
+optional programs listed further down. For the package without the optional
+programs, run `makepkg -si` in `packaging/arch`. To update, run `./install.sh` again. Log out and pick **Seiza** on
+the login screen, or run `seiza` from a text console. `seiza doctor` lists
+anything still missing. It is not on the AUR yet.
 
 The rest of this section is for building from source by hand.
 
