@@ -4,7 +4,7 @@
 //! `seiza subscribe` streams, so the sky drifts as you pan and spreads out as
 //! you zoom. Deeper layers move less than nearer ones.
 use seiza_common::Season;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 use std::{
     thread,
@@ -177,18 +177,58 @@ fn moon_lit(dx: f32, dy: f32, phase: f64) -> bool {
     if phase < 0.5 { dx > edge } else { dx < -edge }
 }
 
-/// Whether wttr.in's description of the sky ("Light rain shower") means water is falling.
-fn is_rain(sky: &str) -> bool {
-    let s = sky.to_lowercase();
-    ["rain", "drizzle", "shower"].iter().any(|k| s.contains(k)) && !s.contains("snow") && !s.contains("sleet")
+const CLOUD: [u32; 3] = [116, 124, 150];
+
+/// Lays a colour over a pixel; `a` is out of 256.
+fn veil(p: &mut u32, c: [u32; 3], a: u32) {
+    let mix = |shift: u32, c: u32| (((*p >> shift) & 0xFF) * (256 - a) + c * a) >> 8;
+    *p = 0xFF00_0000 | mix(16, c[0]) << 16 | mix(8, c[1]) << 8 | mix(0, c[2]);
 }
 
-/// `sky { rain }`: on and off are what they say; auto asks wttr.in every half hour, as the weather card does.
-fn watch_rain() -> Arc<AtomicBool> {
+/// What the real sky is doing, as far as ours shows it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+#[repr(u8)]
+enum Weather {
+    Clear,
+    Cloudy,
+    Fog,
+    Rain,
+    Snow,
+    Thunder,
+}
+
+/// Reads wttr.in's description ("Light rain shower"). Snow is asked first: "snow with thunder" is snow.
+fn weather_of(sky: &str) -> Weather {
+    let s = sky.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|k| s.contains(k));
+    if has(&["snow", "sleet", "blizzard", "ice pellets"]) {
+        Weather::Snow
+    } else if has(&["thunder"]) {
+        Weather::Thunder
+    } else if has(&["rain", "drizzle", "shower"]) {
+        Weather::Rain
+    } else if has(&["fog", "mist", "haze"]) {
+        Weather::Fog
+    } else if has(&["cloud", "overcast"]) {
+        Weather::Cloudy
+    } else {
+        Weather::Clear
+    }
+}
+
+/// `sky { rain }`: on forces rain, off shows no weather; auto asks wttr.in every half hour, as the weather card does.
+/// SEIZA_STARFIELD_WEATHER="Fog" stands in for the answer, to look at a sky without waiting for it.
+fn watch_weather() -> Arc<AtomicU8> {
     let mode = seiza_common::config::get("sky", "rain").unwrap_or_default();
-    let raining = Arc::new(AtomicBool::new(mode == "on"));
-    if mode != "on" && mode != "off" {
-        let flag = raining.clone();
+    let fake = std::env::var("SEIZA_STARFIELD_WEATHER").ok();
+    let first = match &fake {
+        Some(sky) => weather_of(sky),
+        None if mode == "on" => Weather::Rain,
+        None => Weather::Clear,
+    };
+    let weather = Arc::new(AtomicU8::new(first as u8));
+    if fake.is_none() && mode != "on" && mode != "off" {
+        let flag = weather.clone();
         thread::spawn(move || {
             let place = seiza_common::config::url_place(&seiza_common::config::get("weather", "place").unwrap_or_default());
             let url = format!("https://wttr.in/{place}?format=%25C");
@@ -196,14 +236,14 @@ fn watch_rain() -> Arc<AtomicBool> {
                 let out = std::process::Command::new("curl").args(["-sf", "-m", "10", &url]).output();
                 let sky = out.ok().filter(|o| o.status.success());
                 if let Some(o) = &sky {
-                    flag.store(is_rain(&String::from_utf8_lossy(&o.stdout)), Ordering::Relaxed);
+                    flag.store(weather_of(&String::from_utf8_lossy(&o.stdout)) as u8, Ordering::Relaxed);
                 }
                 // offline: keep what was there and look again sooner
                 thread::sleep(Duration::from_secs(if sky.is_some() { 1800 } else { 120 }));
             }
         });
     }
-    raining
+    weather
 }
 
 /// The colour laid over the night sky at one moment: at the top and bottom edge, how much of it, and how bright the stars stay.
@@ -341,7 +381,7 @@ struct Starfield {
     threads: bool,
     hour: Option<f32>, // a fixed time of day to draw, from `daylight`; None follows the clock
     star_light: f32,
-    raining: Arc<AtomicBool>,
+    weather: Arc<AtomicU8>,
     season: Option<seiza_common::Season>,
     moon: bool,
     nebula_gain: f32, // SEIZA_STARFIELD_NEBULA or `nebula=` in ~/.config/seiza/sky: default 0.4; 1 = full colour, 0 = black sky
@@ -542,6 +582,54 @@ impl Starfield {
         }
     }
 
+    fn weather(&self) -> Weather {
+        use Weather::*;
+        let n = self.weather.load(Ordering::Relaxed);
+        [Clear, Cloudy, Fog, Rain, Snow, Thunder][n as usize]
+    }
+
+    /// A few dim clouds, each three soft ovals, crossing the upper sky behind the stars.
+    fn clouds(&mut self, t: f32) {
+        let (w, h) = (self.width as usize, self.height as usize);
+        for i in 0..5u64 {
+            let hv = hash(i ^ 0xC10D);
+            let rx = w as f32 * (0.07 + unit(hv, 32) * 0.05);
+            let span = w as f32 + 6.0 * rx;
+            let cx = (unit(hv, 0) * span + t * (4.0 + unit(hv, 48) * 6.0)) % span - 3.0 * rx;
+            let cy = h as f32 * (0.08 + unit(hv, 16) * 0.5);
+            for (dx, dy, k) in [(-0.8, 0.1, 0.75), (0.0, -0.1, 1.0), (0.85, 0.15, 0.65)] {
+                let (x, y, a, b) = (cx + dx * rx, cy + dy * rx, rx * k, rx * k * 0.35);
+                for py in (y - b).max(0.0) as usize..((y + b).max(0.0) as usize).min(h) {
+                    for px in (x - a).max(0.0) as usize..((x + a).max(0.0) as usize).min(w) {
+                        let d = ((px as f32 - x) / a).powi(2) + ((py as f32 - y) / b).powi(2);
+                        if d < 1.0 {
+                            veil(&mut self.frame[py * w + px], CLOUD, ((1.0 - d) * 56.0) as u32);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A haze over everything, thicker towards the bottom.
+    fn fog(&mut self) {
+        let (w, h) = (self.width as usize, self.height as usize);
+        for (y, row) in self.frame.chunks_mut(w).enumerate() {
+            let a = 18 + (60 * y / h.max(1)) as u32;
+            row.iter_mut().for_each(|p| veil(p, CLOUD, a));
+        }
+    }
+
+    /// Now and then the whole sky lifts once and fades: at most one soft flash in eleven seconds, never a strobe.
+    fn lightning(&mut self, t: f32) {
+        let slot = (t / 11.0) as u64;
+        let since = t % 11.0 - unit(hash(slot ^ 0xB017), 0) * 9.0;
+        if (0.0..0.7).contains(&since) {
+            let a = (44.0 * (1.0 - since / 0.7)) as u32;
+            self.frame.iter_mut().for_each(|p| veil(p, [200, 210, 255], a));
+        }
+    }
+
     /// Soft flakes drifting down, nearer ones bigger and faster. Like the rain, nothing is kept between frames.
     fn snow(&mut self, t: f32) {
         let (w, h) = (self.width as usize, self.height as usize);
@@ -734,6 +822,9 @@ impl Starfield {
                 seiza_common::draw::wash(&mut self.frame, w, season);
             }
             self.star_light = light.stars;
+            if !self.saving && self.weather() == Weather::Cloudy {
+                self.clouds(t);
+            }
             self.stars(wcx, wcy, t);
             if self.moon {
                 self.draw_moon();
@@ -750,15 +841,25 @@ impl Starfield {
         if !still {
             self.shooting_stars(dt as f32);
             if !self.saving {
-                if self.season != Some(Season::Winter) && self.raining.load(Ordering::Relaxed) {
-                    self.rain(t);
+                let weather = self.weather();
+                let wet = matches!(weather, Weather::Rain | Weather::Thunder);
+                match weather {
+                    Weather::Fog => self.fog(),
+                    Weather::Rain => self.rain(t),
+                    Weather::Thunder => {
+                        self.rain(t);
+                        self.lightning(t);
+                    }
+                    // in winter the season below already snows
+                    Weather::Snow if self.season != Some(Season::Winter) => self.snow(t),
+                    _ => {}
                 }
                 match self.season {
                     Some(Season::Spring) => self.tumble(t, false),
                     Some(Season::Summer) => self.fireflies(t),
                     Some(Season::Autumn) => self.tumble(t, true),
-                    Some(Season::Winter) => self.snow(t),
-                    None => {}
+                    Some(Season::Winter) if !wet => self.snow(t),
+                    Some(Season::Winter) | None => {}
                 }
             }
         }
@@ -893,7 +994,7 @@ fn main() {
         threads: seiza_common::config::flag("sky", "threads", true),
         hour: fixed_hour(&seiza_common::config::get("sky", "daylight").unwrap_or_default()),
         star_light: 1.0,
-        raining: watch_rain(),
+        weather: watch_weather(),
         season: seiza_common::season().map(|s| s.0),
         moon: seiza_common::config::flag("sky", "moon", true),
         nebula_gain: std::env::var("SEIZA_STARFIELD_NEBULA").ok().or_else(|| seiza_common::config::get("sky", "nebula")).and_then(|v| v.parse().ok()).unwrap_or(0.4),
@@ -987,12 +1088,19 @@ mod tests {
     }
 
     #[test]
-    fn rain_is_read_from_the_description() {
-        for yes in ["Light rain", "Patchy rain nearby", "Light drizzle", "Heavy rain shower"] {
-            assert!(is_rain(yes), "{yes}");
-        }
-        for no in ["Sunny", "Partly cloudy", "Light snow showers", "Light sleet", "Fog"] {
-            assert!(!is_rain(no), "{no}");
+    fn the_weather_is_read_from_the_description() {
+        use Weather::*;
+        for (kind, skies) in [
+            (Rain, &["Light rain", "Patchy rain nearby", "Light drizzle", "Heavy rain shower"][..]),
+            (Snow, &["Light snow showers", "Light sleet", "Blizzard", "Moderate or heavy snow with thunder"]),
+            (Thunder, &["Thundery outbreaks possible", "Patchy light rain with thunder"]),
+            (Fog, &["Fog", "Mist", "Freezing fog"]),
+            (Cloudy, &["Partly cloudy", "Cloudy", "Overcast"]),
+            (Clear, &["Sunny", "Clear", ""]),
+        ] {
+            for sky in skies {
+                assert_eq!(weather_of(sky), kind, "{sky}");
+            }
         }
     }
 

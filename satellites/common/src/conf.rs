@@ -128,7 +128,7 @@ pub const OPTS: &[Opt] = &[
     o("sky", "moon", Flag, "on", "tonight's moon, top right"),
     o("sky", "season", Pick(&["auto", "off", "spring", "summer", "autumn", "winter"]), "auto", "petals, fireflies, leaves or snow, a tinted sky and an outfit for the moon; rests on battery"),
     o("sky", "hemisphere", Pick(&["north", "south"]), "north", "which half of the world auto seasons are for"),
-    o("sky", "rain", Pick(&["auto", "on", "off"]), "auto", "rain when wttr.in says it is raining; on forces it, not drawn on battery"),
+    o("sky", "rain", Pick(&["auto", "on", "off"]), "auto", "the sky follows wttr.in: rain, snow, clouds, fog, thunder; on forces rain, not drawn on battery"),
     o("sky", "daylight", Pick(&["auto", "off", "dawn", "day", "sunset", "night"]), "auto", "the sky follows the time of day; pick a phase to hold it there"),
     o("sky", "threads", Flag, "on", "the lines joining stars in the overview"),
     o("motion", "pan_secs", Num(0.05, 3.0), "0.35", "seconds a pan between altitudes takes"),
