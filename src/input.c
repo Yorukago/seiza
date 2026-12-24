@@ -67,6 +67,13 @@ void keyboard_handle_key(
 			}
 			handled = handle_keybinding(server, modifiers, syms[i]) || handled;
 		}
+		/* Shift turns "1" into "!", so a bind like Super+Shift+1 is looked up by the unshifted key */
+		const xkb_keysym_t *base;
+		struct wlr_keyboard *kb = keyboard->wlr_keyboard;
+		if (!handled && (modifiers & KMOD_SHIFT) && xkb_keymap_key_get_syms_by_level(kb->keymap, keycode,
+				xkb_state_key_get_layout(kb->xkb_state, keycode), 0, &base) == 1) {
+			handled = handle_keybinding(server, modifiers, base[0]);
+		}
 	}
 
 	if (!handled) {

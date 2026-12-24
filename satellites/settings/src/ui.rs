@@ -193,6 +193,7 @@ pub fn pages() -> Vec<Page> {
             ]),
             card("second screen", vec![
                 row("screen/side", "it sits on the", "which side of the main screen the other monitor is on", Ctl::Choice(&["left", "right"]), "right"),
+                row("screen/refresh", "refresh rate", "max runs each monitor as fast as it can", Ctl::Choice(&["preferred", "max"]), "preferred"),
             ]),
             card("screen corners", vec![
                 row("frame/screen", "screen corners", "round the display itself, 0 is off", Ctl::Slider(0.0, 48.0, 1.0), "22"),

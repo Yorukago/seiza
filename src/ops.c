@@ -615,6 +615,45 @@ static void op_toggle_maximize(void *ud) {
 	}
 }
 
+static void op_toggle_fullscreen(void *ud) {
+	struct tinywl_toplevel *tl = focused_toplevel(ud);
+	if (tl) {
+		toplevel_set_mode(tl, tl->mode == 2 ? 0 : 2);
+	}
+}
+
+static int op_send_window(void *ud, int n) {
+	struct tinywl_server *server = ud;
+	struct tinywl_toplevel *tl = focused_toplevel(server), *other;
+	struct star *to = NULL, *s;
+	wl_list_for_each(s, &server->stars, link) {
+		if (--n == 0) {
+			to = s;
+			break;
+		}
+	}
+	if (!to || !tl || !tl->home || !tl->star || !tl_ready(tl) || tl_scratch(tl)) {
+		return -1;
+	}
+	struct star *from = tl->star;
+	if (to != from) {
+		toplevel_set_mode(tl, 0); /* a maximized window belongs to the star it fills */
+		int there = 0;
+		wl_list_for_each(other, &server->toplevels, link) {
+			there += other->star == to;
+		}
+		tl->star = to;
+		star_cascade(tl, there);
+		layout_toplevel(tl);
+		tile_star(server, from);
+		tile_star(server, to);
+		persist_save(server);
+	}
+	fly_to_star(tl->home, to);
+	focus_toplevel(tl);
+	return 0;
+}
+
 static void op_move_window(void *ud, int dx, int dy) {
 	struct tinywl_toplevel *tl = focused_toplevel(ud);
 	if (tl) {
@@ -813,4 +852,5 @@ const struct cmd_ops seiza_ops = {
 	op_move_window, op_resize_window, op_close_window, op_goto_star, op_help, op_focus_dir,
 	op_toggle_maximize, op_set_figure, op_rename_star, op_add_star_at, op_move_star, op_debug_windows, op_debug_pointer, op_toggle_link,
 	op_switcher, op_focus_window, op_toggle_tile, op_night, op_keymap, op_keymap_next, op_focus_output, op_magnify, op_scratch, op_window_rects,
+	op_toggle_fullscreen, op_send_window,
 };

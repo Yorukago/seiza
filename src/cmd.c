@@ -202,6 +202,15 @@ int cmd_run(const struct cmd_ops *ops, void *ud, const char *line, char *out, si
 	}
 	if (IS("help")) { NEED(0); ops->help(ud); return reply(out, outn, 0, ""); }
 	if (IS("figure")) { NEED(1); return reply(out, outn, ops->set_figure(ud, w[2]), "no such figure"); }
+	if (IS("fullscreen")) { NEED(0); ops->toggle_fullscreen(ud); return reply(out, outn, 0, ""); }
+	if (IS("send-window")) {
+		NEED(1);
+		int n;
+		if (parse_int(w[2], &n) != 0) {
+			return reply(out, outn, -1, "send-window needs a star number");
+		}
+		return reply(out, outn, ops->send_window(ud, n), "no such star, or no window");
+	}
 	if (IS("maximize")) { NEED(0); ops->toggle_maximize(ud); return reply(out, outn, 0, ""); }
 	if (IS("night")) { NEED(1); return reply(out, outn, ops->night(ud, w[2]), "night takes on, off or auto"); }
 	if (IS("window-rects")) { NEED(0); ops->window_rects(ud); return reply(out, outn, 0, ""); }

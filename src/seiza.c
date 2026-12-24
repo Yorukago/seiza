@@ -885,7 +885,10 @@ int main(int argc, char *argv[]) {
 	/* Start in star 0: its territory is centered so the default camera
 	 * (0,0) already looks at it on a 1920x1080 screen. */
 	persist_startup(&server);
-	if (system("timeout 2 seiza-conf init")) { /* the starter seiza.kdl; without it everything still works */
+	/* the starter seiza.kdl; without it everything still works. Status 3: it was just created, a first start */
+	int init = system("timeout 2 seiza-conf init");
+	bool first_start = WIFEXITED(init) && WEXITSTATUS(init) == 3;
+	if (init && !first_start) {
 		wlr_log(WLR_INFO, "seiza: could not write a starter seiza.kdl");
 	}
 	keyboard_cfg_load(&server);
@@ -1059,6 +1062,9 @@ int main(int argc, char *argv[]) {
 	wl_event_loop_add_signal(wl_display_get_event_loop(server.wl_display), SIGCHLD, reap_children, NULL);
 	ipc_serve(wl_display_get_event_loop(server.wl_display), &seiza_ops, &server);
 	autostart(&server);
+	if (first_start && server.session) { /* a real login, not a nested or headless run */
+		op_spawn(&server, "seiza-help --welcome");
+	}
 	watch_config(&server);
 	wl_display_run(server.wl_display);
 	ipc_close();

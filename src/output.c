@@ -288,19 +288,40 @@ void arrange_outputs(struct tinywl_server *server) {
 }
 
 float g_scale = 1.0f; /* screen { scale } in seiza.kdl */
+static bool g_refresh_max; /* screen { refresh max } */
+
+/* The preferred mode, or with `refresh max` the fastest one of the same size. */
+static struct wlr_output_mode *wanted_mode(struct wlr_output *wo) {
+	struct wlr_output_mode *best = wlr_output_preferred_mode(wo), *m;
+	if (best && g_refresh_max) {
+		wl_list_for_each(m, &wo->modes, link) {
+			if (m->width == best->width && m->height == best->height && m->refresh > best->refresh) {
+				best = m;
+			}
+		}
+	}
+	return best;
+}
 
 void screen_cfg_load(struct tinywl_server *server) {
 	char *kdl = cfg_kdl(server, "screen");
 	g_screen_left = kdl && strstr(kdl, "side=left");
+	bool was_max = g_refresh_max;
+	g_refresh_max = kdl && strstr(kdl, "refresh=max");
 	const char *s = kdl ? strstr(kdl, "scale=") : NULL;
 	float scale = s ? strtof(s + 6, NULL) : 1.0f;
 	g_scale = scale >= 1.0f && scale <= 3.0f ? scale : 1.0f; /* shortcut: one scale for every monitor, make it per output if a mixed desk needs it */
 	struct tinywl_output *o;
 	wl_list_for_each(o, &server->outputs, link) {
-		if (o->wlr_output->scale != g_scale) {
+		/* the mode is only touched when the setting changed, so a mode picked with wlr-randr survives a reload */
+		struct wlr_output_mode *mode = was_max != g_refresh_max ? wanted_mode(o->wlr_output) : NULL;
+		if (o->wlr_output->scale != g_scale || mode) {
 			struct wlr_output_state st;
 			wlr_output_state_init(&st);
 			wlr_output_state_set_scale(&st, g_scale);
+			if (mode) {
+				wlr_output_state_set_mode(&st, mode);
+			}
 			wlr_output_commit_state(o->wlr_output, &st);
 			wlr_output_state_finish(&st);
 		}
@@ -479,7 +500,7 @@ void server_new_output(struct wl_listener *listener, void *data) {
 	 * refresh rate), and each monitor supports only a specific set of modes. We
 	 * just pick the monitor's preferred mode, a more sophisticated compositor
 	 * would let the user configure it. */
-	struct wlr_output_mode *mode = wlr_output_preferred_mode(wlr_output);
+	struct wlr_output_mode *mode = wanted_mode(wlr_output);
 	if (mode != NULL) {
 		wlr_output_state_set_mode(&state, mode);
 	}

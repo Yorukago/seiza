@@ -74,7 +74,7 @@ cd seiza
 This installs `seiza-git` with its dependencies, the HueHaven palettes and the
 optional programs listed further down. For the package without the optional
 programs, run `makepkg -si` in `packaging/arch`. To update, run `./install.sh` again. Log out and pick **Seiza** on
-the login screen, or run `seiza` from a text console. `seiza doctor` lists
+the login screen, or run `seiza` from a text console. The first start shows the few keys you need, and offers to fix any missing basics (terminal, sound, Wi-Fi, Bluetooth). `seiza doctor` lists
 anything still missing. It is not on the AUR yet.
 
 The rest of this section is for building from source by hand.

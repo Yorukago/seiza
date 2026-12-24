@@ -213,6 +213,9 @@ impl PointerHandler for Help {
             match e.kind {
                 PointerEventKind::Press { button: BTN_LEFT, .. } => {
                     self.dirty |= self.ui.press(e.position.0 as f32, e.position.1 as f32, self.size.0 as f32, self.size.1 as f32);
+                    if self.ui.done() {
+                        self.close();
+                    }
                 }
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
                     self.dirty |= self.ui.hover(Some((e.position.0 as f32, e.position.1 as f32)), self.size.0 as f32, self.size.1 as f32);
@@ -320,6 +323,9 @@ fn main() {
         shown: -1.0,
         ui: Ui::new(),
     };
+    if args.first().map(String::as_str) == Some("--welcome") {
+        app.ui.go(app.ui.page_count() - 1); // the welcome page is the last one
+    }
     while !app.exit {
         if event_queue.blocking_dispatch(&mut app).is_err() {
             break; // the compositor went away

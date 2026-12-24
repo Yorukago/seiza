@@ -40,6 +40,8 @@ const WHAT: &[(&str, &str, &str)] = &[
     ("seiza goto", "fly to star", "Sky"),
     ("seiza close-window", "close the window", "Windows"),
     ("seiza maximize", "maximize", "Windows"),
+    ("seiza fullscreen", "fullscreen", "Windows"),
+    ("seiza send-window", "send the window to a star", "Windows"),
     ("seiza cycle-window", "next window", "Windows"),
     ("seiza-help", "this help", "Apps"),
     ("seiza tile", "tile this star", "Windows"),
@@ -568,6 +570,11 @@ impl Ui {
         changed
     }
 
+    /// True once a page wants the help closed.
+    pub fn done(&self) -> bool {
+        self.extra.iter().any(|p| p.done())
+    }
+
     /// How wide a row of keycaps is.
     fn caps_w(&mut self, caps: &[String]) -> f32 {
         caps.iter().map(|c| kit::keycap_w(&mut self.t13, shown(c))).sum::<f32>() + CAP_SEP * caps.len().saturating_sub(1) as f32
@@ -903,8 +910,8 @@ mod tests {
     fn help_has_the_keybinds_and_the_pages_after_them() {
         let ui = Ui::new();
         assert_eq!(ui.names()[0], "keybinds");
-        assert_eq!(&ui.names()[1..], &["elements", "voyager", "yoru & seiza"]);
-        assert_eq!(ui.page_count(), 4);
+        assert_eq!(&ui.names()[1..], &["elements", "voyager", "yoru & seiza", "welcome"]);
+        assert_eq!(ui.page_count(), 5);
     }
 
     #[test]
