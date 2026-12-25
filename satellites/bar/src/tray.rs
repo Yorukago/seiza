@@ -170,7 +170,7 @@ fn refresh_forever(conn: Connection, regs: Arc<Mutex<Vec<(String, String)>>>, sh
 
 /// The app's own pixmap if it sent one, else a png of that name from the icon folders.
 fn load_icon(name: &str, theme: &str, pixmap: Option<(i32, i32, Vec<u8>)>) -> Vec<u32> {
-    if let Some((w, h, b)) = pixmap.filter(|(w, h, b)| *w > 0 && *h > 0 && b.len() >= (*w * *h * 4) as usize) {
+    if let Some((w, h, b)) = pixmap.filter(|(w, h, b)| *w > 0 && *h > 0 && b.len() / 4 >= *w as usize * *h as usize) {
         // ARGB32 in network order: a, r, g, b bytes
         let argb: Vec<[u8; 4]> = b.as_chunks::<4>().0.iter().map(|c| [c[1], c[2], c[3], c[0]]).collect();
         return shrink(&argb, w as usize, h as usize);
@@ -242,6 +242,12 @@ fn shrink(src: &[[u8; 4]], w: usize, h: usize) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pixmap_shorter_than_its_size_is_ignored() {
+        // 65536 x 65536 x 4 wraps to 0 in 32 bits
+        assert!(load_icon("", "", Some((65536, 65536, vec![0; 4]))).is_empty());
+    }
 
     #[test]
     fn shrink_averages_and_premultiplies() {
