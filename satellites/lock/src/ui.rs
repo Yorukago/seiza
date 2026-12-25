@@ -1,5 +1,5 @@
 //! The lock screen's drawing: a night sky with a moon, the clock, and the
-//! password as stars on an inked line. No Wayland here, so `--dump` can render it.
+//! password as sky stars waking up. No Wayland here, so `--dump` can render it.
 
 use std::time::Instant;
 
@@ -22,14 +22,11 @@ pub struct Ui {
     sky: Option<Canvas>,              // the sky for the current size; it never changes while locked
     base: Option<(String, Canvas)>,   // sky + clock + quip, and what it was drawn for
     start: Instant,
-    last: f32,                        // when the animation state was last advanced, seconds since start
-    births: Vec<f32>,                 // when each typed star appeared
-    dying: Vec<(usize, f32)>,         // stars just deleted: their slot and when
-    wrong_at: Option<f32>,
+    lit: Vec<(usize, f32)>,          // one woken sky star per typed character: which, and when
+    dying: Vec<(usize, f32, f32)>,    // stars going back to sleep: which, since when, for how long
+    seed: u64,                        // picks the stars; never anything derived from what is typed
+    picks: u64,
     prev_status: Status,
-    spin: f32,                        // 1 while the field is empty: the strands twist; eases to 0 once you type
-    phase: f32,
-    shown_n: f32,                     // how many slots the line spreads over, easing toward the real number
     busy: bool,
     pokes: u32,  // clicks on the moon since it locked
     poked: f32,  // when the last one landed, seconds since start
@@ -205,7 +202,18 @@ fn moon_is_magic() -> bool {
     matches!(moon_name(moon_age(now)), "full moon" | "new moon")
 }
 
-const MAX_STARS: usize = 12; // more than this in the field and they run into a solid bar
+const SKY_STARS: u64 = 70;
+
+/// Sky star `i`: position as fractions of the screen, radius in pixels, brightness.
+fn sky_star(i: u64) -> (f32, f32, f32, f32) {
+    let hv = hash(i + 100);
+    (unit(hv, 0), unit(hv, 16), 1.5 + unit(hv, 32) * 3.5, 0.4 + unit(hv, 48) * 0.5)
+}
+
+/// Behind the moon, the clock, the words or the battery: never a star worth waking.
+fn hidden(x: f32, y: f32) -> bool {
+    (x > 0.3 && x < 0.7 && y > 0.15 && y < 0.92) || (x > 0.85 && y > 0.88)
+}
 
 /// The soft glow used around the moon and stars: one smooth pass, fading out over four radii.
 fn glow(cv: &mut Canvas, x: f32, y: f32, r: f32, c: Rgba) {
@@ -236,11 +244,11 @@ fn draw_sky(w: usize, h: usize) -> Canvas {
         glow(&mut cv, x, y, r * 0.5, rgba(if i % 2 == 0 { p.dust } else { p.mist }, 0.55));
     }
     // scattered stars, each its own size and brightness
-    for i in 0..70u64 {
-        let hv = hash(i + 100);
-        let (x, y, r) = (unit(hv, 0) * fw, unit(hv, 16) * fh, 1.5 + unit(hv, 32) * 3.5);
+    for i in 0..SKY_STARS {
+        let (x, y, r, bright) = sky_star(i);
+        let (x, y) = (x * fw, y * fh);
         glow(&mut cv, x, y, r, rgba(p.star, 0.35));
-        cv.sparkle(x, y, r, rgba(p.star, 0.4 + unit(hv, 48) * 0.5));
+        cv.sparkle(x, y, r, rgba(p.star, bright));
     }
     // the moon's glow and the star keeping it company; the moon itself is drawn on top, see `moon_picture`
     let (cx, my, mr) = moon(fw, fh);
@@ -288,14 +296,11 @@ impl Ui {
             sky: None,
             base: None,
             start: Instant::now(),
-            last: 0.0,
-            births: vec![],
+            lit: vec![],
             dying: vec![],
-            wrong_at: None,
+            seed: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64),
+            picks: 0,
             prev_status: Status::Idle,
-            spin: 1.0,
-            phase: 0.0,
-            shown_n: 3.0,
             busy: true,
             pokes: 0,
             poked: -1.0,
@@ -341,7 +346,7 @@ impl Ui {
         self.busy
     }
 
-    /// True while that movement is quick; the slow twist of an empty field is fine at half the frames.
+    /// True while that movement is quick.
     pub fn fast(&self) -> bool {
         self.fast
     }
@@ -351,34 +356,47 @@ impl Ui {
         t.draw(cv, cx - w / 2.0, base, s, c);
     }
 
+    /// A sleeping visible star, or any visible one once they are all awake.
+    fn pick(&mut self) -> usize {
+        let visible = (0..SKY_STARS).filter(|&i| {
+            let s = sky_star(i);
+            !hidden(s.0, s.1)
+        });
+        let mut free: Vec<usize> = visible.clone().map(|i| i as usize).filter(|i| self.lit.iter().all(|l| l.0 != *i)).collect();
+        if free.is_empty() {
+            free = visible.map(|i| i as usize).collect();
+        }
+        self.picks += 1;
+        free[(hash(self.seed.wrapping_add(self.picks)) % free.len() as u64) as usize]
+    }
+
     /// Move the animation state on to now, given what is typed.
     fn advance(&mut self, typed: usize, status: Status) -> f32 {
         let now = self.start.elapsed().as_secs_f32();
-        let dt = (now - self.last).clamp(0.0, 0.1);
-        self.last = now;
-        while self.births.len() < typed {
-            self.births.push(now);
+        match status {
+            // Enter empties the password while PAM thinks: the stars wait for the answer
+            Status::Checking => {}
+            Status::Wrong if self.prev_status != Status::Wrong => {
+                self.dying.extend(self.lit.drain(..).map(|l| (l.0, now, 0.7)));
+            }
+            _ => {
+                while self.lit.len() < typed {
+                    let star = self.pick();
+                    self.lit.push((star, now));
+                }
+                while self.lit.len() > typed {
+                    let l = self.lit.pop().unwrap();
+                    self.dying.push((l.0, now, 0.25));
+                }
+            }
         }
-        while self.births.len() > typed {
-            self.dying.push((self.births.len() - 1, now));
-            self.births.pop();
-        }
-        self.dying.retain(|d| now - d.1 < 0.25);
-        if status == Status::Wrong && self.prev_status != Status::Wrong {
-            self.wrong_at = Some(now);
-        }
+        self.dying.retain(|d| now - d.1 < d.2);
         self.prev_status = status;
-        self.spin += ((if typed == 0 { 1.0 } else { 0.0 }) - self.spin) * (1.0 - (-dt * 3.0).exp());
-        self.phase += dt * (0.1 + 0.4 * self.spin); // very slowly: about 12 s for a full twist while empty
-        let want = typed.max(3) as f32;
-        self.shown_n += (want - self.shown_n) * (1.0 - (-dt * 10.0).exp());
         self.fast = status == Status::Checking
-            || self.births.last().is_some_and(|b| now - b < 0.65)
+            || self.lit.last().is_some_and(|l| now - l.1 < 0.65)
             || !self.dying.is_empty()
-            || self.wrong_at.is_some_and(|w| now - w < 0.7)
-            || now - self.poked < 0.65
-            || (self.shown_n - want).abs() > 0.01;
-        self.busy = typed == 0 || self.fast;
+            || now - self.poked < 0.65;
+        self.busy = self.fast;
         now
     }
 
@@ -424,73 +442,23 @@ impl Ui {
         let half = picture.w as f32 / 2.0;
         cv.over(picture, (mx - half + r * wiggle(now - self.poked)).round() as i32, (my - half).round() as i32);
 
-        // the password: two inked strands that twist round each other while the field is empty,
-        // and a star for each character, blooming in as it is typed
-        let shake = self.wrong_at.map_or(0.0, |t| {
-            let a = now - t;
-            if a < 0.7 { 9.0 * (-6.0 * a).exp() * (a * 38.0).sin() } else { 0.0 }
-        });
-        let (pw, ph) = (fw.min(420.0), 56.0);
-        let (px, py) = (cx - pw / 2.0 + shake, fh * 0.70);
-        cv.round_rect(px - 1.0, py - 1.0, pw + 2.0, ph + 2.0, ph / 2.0 + 1.0, rgba(if status == Status::Wrong { p.pink } else { p.star }, 0.35));
-        cv.round_rect(px, py, pw, ph, ph / 2.0, rgba(p.panel, 1.0));
-        let (x0, x1, ly) = (px + 34.0, px + pw - 34.0, py + ph / 2.0);
-        let amp = 2.0 + 3.0 * self.spin;
-        for pass in 0..2 {
-            let off = pass as f32 * std::f32::consts::PI;
-            let mut x = x0;
-            while x < x1 {
-                let th = (x - x0) * 0.045 + self.phase + off;
-                let depth = th.cos() * 0.5 + 0.5; // the strand coming toward you is brighter and thicker
-                let r = 0.55 + 0.5 * depth;
-                cv.round_rect(x - r, ly + amp * th.sin() - r, r * 2.0, r * 2.0, r, rgba(p.star, 0.25 + 0.5 * depth));
-                x += 1.4;
-            }
-        }
-        // past MAX_STARS the field is full: each new character blooms again in the last place
-        let step = (x1 - x0) / (self.shown_n.clamp(2.0, MAX_STARS as f32) - 1.0);
-        let place = |i: usize| i.min(MAX_STARS - 1);
-        let star = |cv: &mut Canvas, i: usize, scale: f32, alpha: f32, rise: f32| {
-            let hv = hash(i as u64 * 31 + 5);
-            let r = (8.0 + unit(hv, 0) * 4.0) * scale * (step / 46.0).min(1.0) * (1.0 + 0.06 * (now * 1.3 + i as f32 * 1.7).sin());
-            let (x, y) = (x0 + step * i as f32, ly + rise);
+        // the password: a sky star woken for each character
+        let star = |cv: &mut Canvas, i: usize, scale: f32, alpha: f32| {
+            let (x, y, r, _) = sky_star(i as u64);
+            let (x, y, r) = (x * fw, y * fh, (r * 2.5).max(9.0) * scale);
             if r > 0.5 {
                 glow(cv, x, y, r, rgba(p.star, 0.7 * alpha));
                 cv.sparkle(x, y, r, rgba(p.star, alpha));
             }
         };
-        for (i, &born) in self.births.iter().enumerate() {
-            if i >= MAX_STARS - 1 && i + 1 < self.births.len() {
-                continue; // covered by a newer star in the same place
-            }
-            let i = place(i);
-            let age = now - born;
-            let wave = if status == Status::Checking { 1.0 + 0.22 * (now * 7.0 - i as f32 * 0.7).sin() } else { 1.0 };
-            let rise = 16.0 * (1.0 - (age / 0.3).min(1.0)).powi(2); // pops up from below the line
-            star(&mut cv, i, bloom(age / 0.55) * wave, (age / 0.12).min(1.0), rise);
-            if age < 0.6 {
-                // a ring spreading out, and a few sparks flying off in directions of their own
-                let (x, y) = (x0 + step * i as f32, ly + rise);
-                let t = age / 0.6;
-                let rr = 8.0 + 34.0 * t;
-                cv.round_rect(x - rr, y - rr, rr * 2.0, rr * 2.0, rr, rgba(p.star, 0.22 * (1.0 - t)));
-                cv.round_rect(x - rr + 1.5, y - rr + 1.5, rr * 2.0 - 3.0, rr * 2.0 - 3.0, rr - 1.5, rgba(p.panel, 0.22 * (1.0 - t)));
-                for k in 0..6 {
-                    let ang = hash(i as u64 * 7 + k).wrapping_mul(0x9E37) as f32 % 628.0 / 100.0;
-                    let d = 10.0 + 30.0 * (1.0 - (1.0 - t).powi(2));
-                    cv.sparkle(x + ang.cos() * d, y + ang.sin() * d, 2.6 * (1.0 - t), rgba(p.text, 0.9 * (1.0 - t)));
-                }
-            }
+        for (n, &(i, born)) in self.lit.iter().enumerate() {
+            let wave = if status == Status::Checking { 1.0 + 0.22 * (now * 7.0 - n as f32 * 0.7).sin() } else { 1.0 };
+            star(&mut cv, i, bloom((now - born) / 0.55) * wave, ((now - born) / 0.12).min(1.0));
         }
-        for &(i, since) in &self.dying {
-            let t = 1.0 - (now - since) / 0.25;
-            star(&mut cv, place(i), t, t, 0.0);
-        }
-        if typed == 0 {
-            for i in 0..3 {
-                let x = x0 + (x1 - x0) * i as f32 / 2.0;
-                cv.sparkle(x, ly, 3.0, rgba(p.text, 0.22 + 0.12 * (now * 0.8 + i as f32 * 2.0).sin()));
-            }
+        for &(i, since, life) in &self.dying {
+            let t = 1.0 - (now - since) / life;
+            let flicker = if life > 0.5 { (now * 40.0).sin().abs() } else { 1.0 };
+            star(&mut cv, i, t, t * flicker);
         }
 
         // the song: the line being sung, with the one before and the one after it quieter
@@ -520,6 +488,60 @@ mod tests {
         };
         assert_ne!(corner(Some((80, false))), corner(None));
         assert_ne!(corner(Some((80, false))), corner(Some((10, false))), "a nearly empty battery looks different");
+    }
+
+    fn woken(ui: &Ui) -> Vec<usize> {
+        ui.lit.iter().map(|l| l.0).collect()
+    }
+
+    #[test]
+    fn typing_wakes_different_visible_stars_and_backspace_puts_the_last_to_sleep() {
+        let mut ui = Ui::new();
+        ui.render(640, 360, 5, Status::Idle);
+        let five = woken(&ui);
+        assert_eq!(five.iter().collect::<std::collections::HashSet<_>>().len(), 5);
+        assert!(five.iter().all(|&i| {
+            let s = sky_star(i as u64);
+            !hidden(s.0, s.1)
+        }));
+        ui.render(1920, 1080, 5, Status::Idle);
+        assert_eq!(woken(&ui), five, "another monitor shows the same stars");
+        ui.render(640, 360, 4, Status::Idle);
+        assert_eq!(woken(&ui), five[..4]);
+        ui.render(640, 360, 0, Status::Idle);
+        assert!(woken(&ui).is_empty(), "escape");
+    }
+
+    #[test]
+    fn stars_stay_while_checking_and_go_out_when_wrong() {
+        let mut ui = Ui::new();
+        ui.render(640, 360, 6, Status::Idle);
+        ui.render(640, 360, 0, Status::Checking);
+        assert_eq!(woken(&ui).len(), 6);
+        ui.render(640, 360, 0, Status::Wrong);
+        assert!(woken(&ui).is_empty());
+        assert_eq!(ui.dying.len(), 6);
+        ui.render(640, 360, 1, Status::Idle);
+        assert_eq!(woken(&ui).len(), 1);
+    }
+
+    #[test]
+    fn a_very_long_password_still_draws() {
+        let mut ui = Ui::new();
+        ui.render(640, 360, 200, Status::Idle);
+        assert_eq!(woken(&ui).len(), 200);
+    }
+
+    #[test]
+    fn a_woken_star_is_visibly_brighter() {
+        let mut ui = Ui::new();
+        let before = ui.render(640, 360, 0, Status::Idle);
+        ui.render(640, 360, 1, Status::Idle);
+        std::thread::sleep(std::time::Duration::from_millis(700)); // past the pop
+        let after = ui.render(640, 360, 1, Status::Idle);
+        let s = sky_star(woken(&ui)[0] as u64);
+        let at = (s.1 * 359.0) as usize * 640 + (s.0 * 639.0) as usize;
+        assert_ne!(before.px[at], after.px[at]);
     }
 
     #[test]
