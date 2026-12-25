@@ -7,7 +7,7 @@
 #include "cmd.h"
 #include "constellation.h"
 
-#define ARGS_MAX 4
+#define ARGS_MAX 19 /* enough words for the longest star name */
 
 /* Split `s` in place on whitespace. Returns the number of words (capped). */
 static int split_words(char *s, char *words[], int max) {
@@ -25,8 +25,7 @@ static int split_words(char *s, char *words[], int max) {
 		}
 	}
 	if (*s) { /* more words than max */
-		*s = '\0';
-		return max + 1;
+		*s = '\0'; /* the words that do not fit are dropped, never counted */
 	}
 	return n;
 }
