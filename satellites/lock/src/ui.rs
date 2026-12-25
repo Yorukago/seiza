@@ -421,7 +421,13 @@ impl Ui {
             self.battery = seiza_common::sys::read_battery();
             self.battery_read = Some(Instant::now());
         }
-        let key = format!("{w}x{h}|{}|{quip}|{:?}", local_time(seiza_common::clock_fmt()), self.battery);
+        // without a password box something has to say what to type, so `lines` does not switch this off
+        let ask = match (status, typed, std::env::var("USER")) {
+            (Status::Idle, 0, Ok(user)) => format!("so {user}.. what's the password?"),
+            (Status::Idle, 0, Err(_)) => "so.. what's the password?".to_string(),
+            _ => String::new(),
+        };
+        let key = format!("{w}x{h}|{ask}|{}|{quip}|{:?}", local_time(seiza_common::clock_fmt()), self.battery);
         if self.base.as_ref().is_none_or(|(k, _)| *k != key) {
             let mut cv = Canvas { w, h, px: self.sky.as_ref().unwrap().px.clone() };
             if let Some((pct, charging)) = self.battery {
@@ -430,6 +436,7 @@ impl Ui {
             Self::centered(&mut self.big, &mut cv, cx, fh * 0.55, &local_time(seiza_common::clock_fmt()), rgba(p.text, 1.0));
             Self::centered(&mut self.small, &mut cv, cx, fh * 0.55 + 36.0, &local_time(c"%a %d %b").to_lowercase(), rgba(p.text, 0.6));
             Self::centered(&mut self.small, &mut cv, cx, fh * 0.70 + 56.0 + 44.0, quip, rgba(p.text, 0.7));
+            Self::centered(&mut self.small, &mut cv, cx, fh * 0.70 + 34.0, &ask, rgba(p.text, 0.9));
             self.base = Some((key, cv));
         }
         let mut cv = Canvas { w, h, px: self.base.as_ref().unwrap().1.px.clone() };
@@ -552,6 +559,17 @@ mod tests {
         let idle = ui.render(640, 360, 0, Status::Idle);
         let wrong = ui.render(640, 360, 0, Status::Wrong);
         assert!(idle.px != wrong.px, "nothing says the password was rejected");
+    }
+
+    #[test]
+    fn the_password_is_asked_for_until_typing_starts_even_with_lines_off() {
+        let row = |typed| {
+            let mut ui = Ui::new();
+            ui.lines = false;
+            let cv = ui.render(640, 360, typed, Status::Idle);
+            cv.px[640 * 250..640 * 285].to_vec() // where the question sits; no star is ever woken behind it
+        };
+        assert!(row(0) != row(1));
     }
 
     #[test]
