@@ -18,6 +18,9 @@ void op_overview(void *ud) {
 
 int op_new_star(void *ud) {
 	struct tinywl_server *server = ud;
+	if (wl_list_length(&server->stars) >= CONST_STARS_MAX) {
+		return -1; /* the file holds no more: a star past this would be gone on the next start */
+	}
 	struct star *s = star_create(server);
 	struct tinywl_output *o = active_output(server);
 	if (o) {
