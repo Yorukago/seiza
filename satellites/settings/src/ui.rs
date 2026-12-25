@@ -703,7 +703,7 @@ impl Ui {
             "keyboard" => Ok(()), // the layout list is checked and saved on Enter, see commit_layout
             "ysh" => {
                 let rc = ysh_rc();
-                std::fs::write(&rc, with_voice(&std::fs::read_to_string(&rc).unwrap_or_default(), &val))
+                config::read_to_edit(&rc).and_then(|text| std::fs::write(&rc, with_voice(&text, &val)))
             }
             _ => {
                 // the compositor reads these from seiza.kdl only, so there has to be one

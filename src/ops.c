@@ -18,6 +18,9 @@ void op_overview(void *ud) {
 
 int op_new_star(void *ud) {
 	struct tinywl_server *server = ud;
+	if (wl_list_length(&server->stars) >= CONST_STARS_MAX) {
+		return -1; /* the file holds no more: a star past this would be gone on the next start */
+	}
 	struct star *s = star_create(server);
 	struct tinywl_output *o = active_output(server);
 	if (o) {
@@ -530,6 +533,9 @@ static bool has_ysh_rc(void) {
 void op_spawn(void *ud, const char *cmdline) {
 	struct tinywl_server *server = ud;
 	if (fork() == 0) {
+		sigset_t none; /* the event loop blocks SIGCHLD here, and a blocked signal survives exec */
+		sigemptyset(&none);
+		sigprocmask(SIG_SETMASK, &none, NULL);
 		const char *shell = server->keys.shell[0] ? server->keys.shell : has_ysh_rc() ? "ysh" : "/bin/sh";
 		execlp(shell, shell, "-c", cmdline, (void *)NULL);
 		execl("/bin/sh", "/bin/sh", "-c", cmdline, (void *)NULL);
