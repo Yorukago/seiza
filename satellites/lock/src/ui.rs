@@ -410,7 +410,8 @@ impl Ui {
 
         // the part that changes only with the minute or the words: the clock and what Seiza says
         let quip = match status {
-            _ if !self.lines => "", // Yoru's lines are switched off in the settings
+            // lines off in the settings, but a rejection must still be said: the stars are gone by then
+            _ if !self.lines && status != Status::Wrong => "",
             Status::Idle if typed == 0 => "welcome back. i didn't touch anything..",
             Status::Idle => "take your time..",
             Status::Checking => "one sec..",
@@ -542,6 +543,15 @@ mod tests {
         let s = sky_star(woken(&ui)[0] as u64);
         let at = (s.1 * 359.0) as usize * 640 + (s.0 * 639.0) as usize;
         assert_ne!(before.px[at], after.px[at]);
+    }
+
+    #[test]
+    fn a_wrong_password_still_shows_with_lines_off() {
+        let mut ui = Ui::new();
+        ui.lines = false;
+        let idle = ui.render(640, 360, 0, Status::Idle);
+        let wrong = ui.render(640, 360, 0, Status::Wrong);
+        assert!(idle.px != wrong.px, "nothing says the password was rejected");
     }
 
     #[test]
