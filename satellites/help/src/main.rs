@@ -1,7 +1,8 @@
 //! seiza-help: the key bindings (live), the commands, the words Seiza uses and its config
-//! files. `seiza-help --dump out.ppm [page [width height [visibility 0..1 [search]]]]` draws one frame to a file.
+//! files. `seiza-help --welcome` is the first-start screen instead. `seiza-help --dump out.ppm [page [width height [visibility 0..1 [search]]]]` draws one frame to a file.
 mod pages;
 mod ui;
+mod welcome;
 
 use std::time::SystemTime;
 
@@ -66,6 +67,16 @@ impl Help {
     }
 
     fn key(&mut self, event: &KeyEvent) {
+        if self.ui.welcome.is_some() {
+            match event.keysym {
+                Keysym::Escape | Keysym::Return => self.close(),
+                Keysym::Up => self.ui.scroll_by(-1),
+                Keysym::Down => self.ui.scroll_by(1),
+                _ => return,
+            }
+            self.dirty = true;
+            return;
+        }
         match event.keysym {
             Keysym::Escape => {
                 if !self.ui.clear_search() {
@@ -271,7 +282,7 @@ smithay_client_toolkit::delegate_dispatch2!(Help);
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--dump") {
-        let mut ui = Ui::new();
+        let mut ui = if args.get(2).is_some_and(|p| p == "welcome") { Ui::welcome() } else { Ui::new() };
         ui.page = args.get(2).and_then(|p| p.parse().ok()).unwrap_or(0).min(ui.page_count() - 1);
         let size = |i: usize, d: usize| args.get(i).and_then(|v| v.parse().ok()).unwrap_or(d);
         if let Some(q) = args.get(6) {
@@ -304,6 +315,7 @@ fn main() {
         let _ = tick_conn.flush();
     });
 
+    let welcome = args.first().map(String::as_str) == Some("--welcome");
     let mut app = Help {
         registry_state: RegistryState::new(&globals),
         seat_state: SeatState::new(&globals, &qh),
@@ -321,11 +333,8 @@ fn main() {
         keys_seen: std::fs::metadata(seiza_common::config::path("keys")).and_then(|m| m.modified()).ok(),
         anim: Default::default(),
         shown: -1.0,
-        ui: Ui::new(),
+        ui: if welcome { Ui::welcome() } else { Ui::new() },
     };
-    if args.first().map(String::as_str) == Some("--welcome") {
-        app.ui.go(app.ui.page_count() - 1); // the welcome page is the last one
-    }
     while !app.exit {
         if event_queue.blocking_dispatch(&mut app).is_err() {
             break; // the compositor went away

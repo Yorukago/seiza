@@ -10,6 +10,7 @@ use seiza_common::{
 };
 
 use crate::pages::{self, Fonts, Page};
+use crate::welcome::Welcome;
 
 /// The card's size before the first draw; after that it follows the screen (see `fit`).
 const W0: f32 = 1240.0;
@@ -250,6 +251,7 @@ fn key_groups(keys: &[Item]) -> Vec<KeyGroup<'_>> {
 }
 
 pub struct Ui {
+    pub welcome: Option<Welcome>, // the first-start screen, shown in place of the help
     pub page: usize,
     pub scroll: usize, // steps scrolled off the top
     query: String,     // what is typed in the search pill
@@ -314,6 +316,7 @@ impl Ui {
     pub fn new() -> Ui {
         let font = shared_font();
         let mut ui = Ui {
+            welcome: None,
             page: 0,
             scroll: 0,
             query: String::new(),
@@ -335,6 +338,15 @@ impl Ui {
         };
         ui.reload_keys();
         ui
+    }
+
+    /// The help showing the first-start screen instead of its pages.
+    pub fn welcome() -> Ui {
+        Ui { welcome: Some(Welcome::new()), ..Ui::new() }
+    }
+
+    pub fn done(&self) -> bool {
+        self.welcome.as_ref().is_some_and(|w| w.done)
     }
 
     pub fn reload_keys(&mut self) {
@@ -469,6 +481,10 @@ impl Ui {
     }
 
     pub fn scroll_by(&mut self, d: isize) {
+        if let Some(screen) = &mut self.welcome {
+            screen.scroll_by(d as i32);
+            return;
+        }
         let (total, visible) = self.extent();
         let d = d * 2; // a step is one short row
         self.scroll = (self.scroll as isize + d).clamp(0, total.saturating_sub(visible) as isize) as usize;
@@ -495,7 +511,7 @@ impl Ui {
 
     /// True while a frame is still owed: the star is moving, or what is shown is out of date.
     pub fn pending(&self) -> bool {
-        self.stale
+        self.stale && self.welcome.is_none()
     }
 
     /// Size the card to the screen: most of it, so the desktop still shows around it.
@@ -516,6 +532,9 @@ impl Ui {
 
     /// A click: on a page star it switches page. Returns true if it changed something.
     pub fn press(&mut self, x: f32, y: f32, w: f32, h: f32) -> bool {
+        if let Some(screen) = &mut self.welcome {
+            return screen.pointer(x, y, true, w, h);
+        }
         match self.nav_at(x, y, w, h) {
             Some(i) => {
                 self.go(i);
@@ -534,6 +553,10 @@ impl Ui {
 
     /// The pointer moved to `at` (None: it left); true if the highlight changed and a redraw is due.
     pub fn hover(&mut self, at: Option<(f32, f32)>, w: f32, h: f32) -> bool {
+        if let Some(screen) = &mut self.welcome {
+            let (x, y) = at.unwrap_or((-1.0, -1.0));
+            return screen.pointer(x, y, false, w, h);
+        }
         let now = at.and_then(|(x, y)| self.nav_at(x, y, w, h));
         let changed = std::mem::replace(&mut self.hover, now) != now;
         self.stale |= changed;
@@ -568,11 +591,6 @@ impl Ui {
             self.body_stale = true;
         }
         changed
-    }
-
-    /// True once a page wants the help closed.
-    pub fn done(&self) -> bool {
-        self.extra.iter().any(|p| p.done())
     }
 
     /// How wide a row of keycaps is.
@@ -696,6 +714,9 @@ impl Ui {
 
     /// The frame at visibility `e` (0 = gone, 1 = fully there): the card rises from below while it fades in.
     pub fn render(&mut self, w: usize, h: usize, e: f32) -> Canvas {
+        if let Some(screen) = &mut self.welcome {
+            return screen.render(w, h, e);
+        }
         self.fit(w as f32, h as f32);
         let g = self.glide.active();
         if self.stale || g || self.content.as_ref().is_none_or(|c| c.w != w || c.h != h) {
@@ -910,8 +931,8 @@ mod tests {
     fn help_has_the_keybinds_and_the_pages_after_them() {
         let ui = Ui::new();
         assert_eq!(ui.names()[0], "keybinds");
-        assert_eq!(&ui.names()[1..], &["elements", "voyager", "yoru & seiza", "welcome"]);
-        assert_eq!(ui.page_count(), 5);
+        assert_eq!(&ui.names()[1..], &["elements", "voyager", "yoru & seiza"]);
+        assert_eq!(ui.page_count(), 4);
     }
 
     #[test]

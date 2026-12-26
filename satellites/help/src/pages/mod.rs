@@ -9,7 +9,6 @@ use seiza_common::draw::{Canvas, Text};
 pub mod elements;
 pub mod oc;
 pub mod voyager;
-pub mod welcome;
 
 /// The three sizes of text a page may use. Never make a `Text` inside `draw`: parsing a font is slow.
 #[allow(dead_code)] // a page uses the sizes it needs
@@ -29,11 +28,6 @@ pub trait Page {
     /// Draw the body onto `cv`, scrolled up by `scroll` pixels. Returns the content's full height, so the
     /// caller can scroll it and draw the scrollbar.
     fn draw(&mut self, cv: &mut Canvas, f: &mut Fonts, scroll: f32) -> f32;
-
-    /// True once the page has started something the help should get out of the way of.
-    fn done(&self) -> bool {
-        false
-    }
 
     /// (name, description) pairs the help search should find on this page.
     fn rows(&self) -> Vec<(String, String)> {
@@ -56,5 +50,5 @@ pub trait Page {
 
 /// The pages after the keybinds, in the order of their stars.
 pub fn extra_pages() -> Vec<Box<dyn Page>> {
-    vec![Box::new(elements::Elements::new()), Box::new(voyager::Voyager::new()), Box::new(oc::Oc::new()), Box::new(welcome::Welcome::default())]
+    vec![Box::new(elements::Elements::new()), Box::new(voyager::Voyager::new()), Box::new(oc::Oc::new())]
 }

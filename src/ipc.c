@@ -234,6 +234,10 @@ int ipc_client(int argc, char **argv) {
 		return 1;
 	}
 	reply[n] = '\0';
+	if (strcmp(reply, "ok\n") == 0 || strcmp(reply, "ok") == 0) { /* the socket still says "ok"; this is for people */
+		puts("okay! on it!");
+		return 0;
+	}
 	fputs(reply, strncmp(reply, "ok", 2) == 0 ? stdout : stderr);
 	return strncmp(reply, "ok", 2) == 0 ? 0 : 1;
 }
