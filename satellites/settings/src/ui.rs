@@ -66,7 +66,7 @@ fn warmth(kelvin: &str) -> f32 {
 fn shown(id: &str, val: &str) -> String {
     if id == "night/temp" {
         return match warmth(val) {
-            w if w == 0.0 => "off".into(),
+            0.0 => "off".into(),
             w => format!("{w}%"),
         };
     }
