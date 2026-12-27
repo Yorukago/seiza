@@ -524,16 +524,16 @@ impl Starfield {
         let (cx, cy, r) = (w as f32 * 0.18, h as f32 * 0.18, h as f32 * 0.035);
         let lit = (1.0 - (std::f64::consts::TAU * phase).cos() as f32) / 2.0;
         glow(&mut self.frame, w, h, cx, cy, r * 1.6, [0.9, 0.9, 1.0], 0.25 * lit, false);
-        for py in (cy - r) as usize..=((cy + r) as usize).min(h.saturating_sub(1)) {
-            for px in (cx - r) as usize..=((cx + r) as usize).min(w.saturating_sub(1)) {
+        for py in (cy - r - 1.0).max(0.0) as usize..=((cy + r + 1.0) as usize).min(h.saturating_sub(1)) {
+            for px in (cx - r - 1.0).max(0.0) as usize..=((cx + r + 1.0) as usize).min(w.saturating_sub(1)) {
                 let (dx, dy) = ((px as f32 + 0.5 - cx) / r, (py as f32 + 0.5 - cy) / r);
-                let cover = ((1.0 - (dx * dx + dy * dy).sqrt()) * r).clamp(0.0, 1.0); // a soft rim
+                let cover = (0.5 + (1.0 - (dx * dx + dy * dy).sqrt()) * r / 1.6).clamp(0.0, 1.0); // a soft rim
                 if cover == 0.0 {
                     continue;
                 }
-                // four samples, so the shadow's edge is not jagged; the dark side keeps a little earthshine
-                let q = 0.25 / r;
-                let sun = [(-q, -q), (q, -q), (-q, q), (q, q)].iter().filter(|(ox, oy)| moon_lit(dx + ox, dy + oy, phase)).count() as f32 / 4.0;
+                // sixteen samples over two pixels, so the shadow's edge is soft too; the dark side keeps a little earthshine
+                let at = |i: i32| (i as f32 - 1.5) * 0.5 / r;
+                let sun = (0..16).filter(|i| moon_lit(dx + at(i % 4), dy + at(i / 4), phase)).count() as f32 / 16.0;
                 let c: [f32; 3] = std::array::from_fn(|i| [0.13, 0.13, 0.19][i] * (1.0 - sun) + [0.93, 0.91, 0.84][i] * sun);
                 let under = self.frame[py * w + px];
                 let mix = |shift: u32, v: f32| (((under >> shift) & 0xFF) as f32 * (1.0 - cover) + v * 255.0 * cover) as u32;
