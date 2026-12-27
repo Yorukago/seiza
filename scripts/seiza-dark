@@ -1,0 +1,5 @@
+#!/bin/sh
+# seiza-dark: ask apps for their dark theme, unless the user has already chosen light or dark.
+command -v dconf >/dev/null && command -v gsettings >/dev/null || exit 0
+[ -n "$(dconf read /org/gnome/desktop/interface/color-scheme)" ] ||
+	gsettings set org.gnome.desktop.interface color-scheme prefer-dark

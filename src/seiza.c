@@ -661,6 +661,7 @@ void keyboard_handle_modifiers(
 	/* Send modifiers to the client. */
 	wlr_seat_keyboard_notify_modifiers(keyboard->server->seat,
 		&keyboard->wlr_keyboard->modifiers);
+	publish_state(keyboard->server); /* the layout may be the thing that changed; repeats are dropped */
 }
 
 /* Sends stderr (ours and every program we spawn) to <state dir>/seiza/seiza.log, keeping the

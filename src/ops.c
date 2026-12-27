@@ -805,6 +805,10 @@ static int op_keymap(void *ud, const char *layout) {
 	wl_list_for_each(k, &server->keyboards, link) {
 		r |= keyboard_set_layout(k->wlr_keyboard, layout);
 	}
+	if (!r) {
+		snprintf(server->kb_picked, sizeof(server->kb_picked), "%s", layout);
+		publish_state(server);
+	}
 	return r ? -1 : 0;
 }
 

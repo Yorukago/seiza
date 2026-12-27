@@ -368,7 +368,7 @@ void keys_load(struct tinywl_server *server) {
  * ('#' comments). With no such file the satellites that ship with Seiza start;
  * an empty file starts nothing. Only run at startup, never on reload-config. */
 void autostart(struct tinywl_server *server) {
-	static char text[8192] = "seiza-starfield\nseiza-bar\nseiza-widgets\nseiza-osd\nseiza-notify\nseiza-sleep\nseiza-polkit\nwl-paste --type text --watch seiza-clip-store\nseiza-conf slideshow\n";
+	static char text[8192] = "seiza-starfield\nseiza-bar\nseiza-widgets\nseiza-osd\nseiza-notify\nseiza-sleep\nseiza-polkit\nseiza-dark\nudiskie --smart-tray\nwl-paste --type text --watch seiza-clip-store\nseiza-conf slideshow\n";
 	char path[512];
 	snprintf(path, sizeof(path), "%s/autostart", server->cfg_dir);
 	FILE *f = fopen(path, "r");
@@ -408,6 +408,8 @@ void keyboard_cfg_load(struct tinywl_server *server) {
 			wlr_log(WLR_ERROR, "seiza: unknown keyboard layout \"%s\", keeping the old one", server->kb_layout);
 		}
 	}
+	server->kb_picked[0] = '\0';
+	publish_state(server);
 }
 
 int op_reload_config(void *ud) {

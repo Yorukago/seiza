@@ -105,6 +105,7 @@ compiler, `make`, `pkg-config`, `wayland-scanner` and a Rust toolchain.
 | `playerctl` | media card and media keys |
 | `networkmanager`, `bluez-utils` | Wi-Fi and Bluetooth in the bar and panel |
 | `brightnessctl` | brightness slider and keys |
+| `udiskie` | mounting USB sticks by itself |
 | `upower` | battery time estimate |
 | `curl` | weather, calendar feeds, wonder covers |
 | `grim`, `slurp` | screenshots and the color picker |

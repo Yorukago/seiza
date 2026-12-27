@@ -424,6 +424,10 @@ impl Bar {
             self.hit(x - 12.0, 64.0, Act::Panel);
             (self.net_hit, self.bt_hit) = ((x - 12.0, x + 20.0), (x + 20.0, x + 52.0));
         }
+        if !st.layout.is_empty() {
+            let x = seg(&mut rx, &mut any, &mut rc, self.text.width(&st.layout));
+            self.text.draw(&mut rc, x, base, &st.layout, ink);
+        }
         if self.show.quick {
             let x = seg(&mut rx, &mut any, &mut rc, 42.0);
             rc.icon_frame(x + 8.0, cy, 7.5, ink);

@@ -186,6 +186,7 @@ struct tinywl_server {
 	struct wlr_scene_tree *xtop; /* in the canvas, raised above the windows: where those menus draw */
 	char scratch_cmd[512]; /* starts the dropdown terminal; empty = kitty */
 	int idle_dim, idle_lock, idle_off; /* seconds without input until the screen dims / seiza-lock / screens off; 0 = never. From seiza.kdl */
+	char kb_picked[64]; /* what `seiza keymap` switched to since the config last changed, or "" */
 	char kb_layout[64]; /* keyboard { layout } from seiza.kdl; "" = whatever xkb picks (XKB_DEFAULT_LAYOUT, else us) */
 	int panel_corner, panel_dwell; /* hot corner that opens seiza-panel: 0 off, 1 top-right, 2 top-left, 3 bottom-right, 4 bottom-left; dwell in ms. From seiza.kdl */
 	struct wlr_tearing_control_manager_v1 *tearing; /* a fullscreen game may ask for unsynced page flips */

@@ -113,6 +113,7 @@ else
 	install -Dm644 satellites/diary/fonts/OFL.txt $(SHARE)/licenses/seiza/OFL.txt
 endif
 	install -Dm755 scripts/seiza-shot $(BIN)/seiza-shot
+	install -Dm755 scripts/seiza-dark $(BIN)/seiza-dark
 	install -Dm755 scripts/seiza-pick $(BIN)/seiza-pick
 	install -Dm755 scripts/seiza-doctor $(BIN)/seiza-doctor
 	install -Dm755 scripts/seiza-report $(BIN)/seiza-report

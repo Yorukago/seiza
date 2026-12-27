@@ -24,6 +24,7 @@ struct Facts {
     pacman: bool,
     kitty: bool,
     wpctl: bool,
+    udiskie: bool,
     wifi: bool,      // there is a Wi-Fi card
     other_net: bool, // something other than NetworkManager runs the network
     nm: bool,        // NetworkManager is installed and running
@@ -47,6 +48,7 @@ fn missing(f: &Facts) -> Vec<Need> {
     [
         need(!f.kitty, "no terminal (Super + Enter opens kitty)", &["sudo pacman -S --needed kitty"]),
         need(!f.wpctl, "no sound controls", &["sudo pacman -S --needed wireplumber"]),
+        need(!f.udiskie, "USB sticks do not mount by themselves (from the next login)", &["sudo pacman -S --needed udiskie"]),
         need(f.wifi && !f.nm && !f.other_net, "Wi-Fi has nothing running it", &["sudo pacman -S --needed networkmanager", "sudo systemctl enable --now NetworkManager"]),
         need(f.bt && !f.bt_on, "Bluetooth is switched off", &["sudo pacman -S --needed bluez bluez-utils", "sudo systemctl enable --now bluetooth"]),
     ]
@@ -64,6 +66,7 @@ fn look() -> Facts {
         pacman: has("pacman"),
         kitty: has("kitty"),
         wpctl: has("wpctl"),
+        udiskie: has("udiskie"),
         wifi: any("/sys/class/net", "wireless"),
         other_net: active(&["iwd", "systemd-networkd", "dhcpcd", "connman"]),
         nm: has("nmcli") && active(&["NetworkManager"]),
@@ -210,7 +213,7 @@ mod tests {
 
     #[test]
     fn only_what_is_missing_is_listed() {
-        let fine = Facts { pacman: true, kitty: true, wpctl: true, wifi: true, other_net: false, nm: true, bt: true, bt_on: true };
+        let fine = Facts { pacman: true, kitty: true, wpctl: true, udiskie: true, wifi: true, other_net: false, nm: true, bt: true, bt_on: true };
         assert!(missing(&fine).is_empty());
         assert!(missing(&Facts { nm: false, other_net: true, ..fine }).is_empty(), "iwd is left alone");
         assert!(missing(&Facts { nm: false, wifi: false, bt_on: false, bt: false, ..fine }).is_empty(), "no hardware, no nagging");

@@ -136,6 +136,7 @@ void server_new_keyboard(struct tinywl_server *server,
 	} else {
 		wlr_seat_set_keyboard(server->seat, keyboard->wlr_keyboard);
 	}
+	publish_state(server);
 	if (server->locked && server->lock && !wl_list_empty(&server->lock->surfaces)) {
 		struct wlr_session_lock_surface_v1 *ls = wl_container_of(server->lock->surfaces.next, ls, link);
 		lock_focus(server, ls->surface);
