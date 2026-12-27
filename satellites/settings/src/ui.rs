@@ -95,6 +95,7 @@ pub fn pages() -> Vec<Page> {
                 tog("look/contrast_guard", "keep text readable", "swaps in cream text if a picture is too dim", "1"),
             ]),
             card("type and clock", vec![
+                row("look/apps", "apps theme", "dark or light for other programs; some need reopening", Ctl::Choice(&["auto", "dark", "light"]), "auto"),
                 row("look/clock", "clock", "24 hours or 12", Ctl::Choice(&["24", "12"]), "24"),
                 row("look/font", "font", "for every part of seiza; applies when this closes", Ctl::Path, "Maple Mono NF"),
             ]),

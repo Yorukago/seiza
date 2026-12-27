@@ -421,6 +421,7 @@ int op_reload_config(void *ud) {
 	rules_load(server);
 	tile_load(server);
 	frame_colors_load(server);
+	op_spawn(server, "seiza-dark"); /* look { apps } may have changed */
 	relayout_all(server); /* a new radius or border changes every window */
 	struct tinywl_output *out;
 	wl_list_for_each(out, &server->outputs, link) {

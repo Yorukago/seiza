@@ -1,5 +1,13 @@
 #!/bin/sh
-# seiza-dark: ask apps for their dark theme, unless the user has already chosen light or dark.
+# seiza-dark: ask apps for a dark or light theme, as `look { apps }` in seiza.kdl says.
+# On "auto" a choice the user made elsewhere is kept, and dark is asked for if there is none.
 command -v dconf >/dev/null && command -v gsettings >/dev/null || exit 0
-[ -n "$(dconf read /org/gnome/desktop/interface/color-scheme)" ] ||
-	gsettings set org.gnome.desktop.interface color-scheme prefer-dark
+want=$(seiza-conf export look 2>/dev/null | sed -n 's/^apps=//p')
+case $want in
+dark | light) ;;
+*)
+	[ -n "$(dconf read /org/gnome/desktop/interface/color-scheme)" ] && exit 0
+	want=dark
+	;;
+esac
+gsettings set org.gnome.desktop.interface color-scheme "prefer-$want"

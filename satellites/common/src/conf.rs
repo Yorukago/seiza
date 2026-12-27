@@ -106,6 +106,7 @@ pub const OPTS: &[Opt] = &[
     o("look", "font", Text, "Maple Mono NF", "font family for every satellite; one fontconfig does not know falls back to the system sans"),
     o("look", "style", Pick(&["soft", "hard", "comp", "salient"]), "soft", "how boldly the picture colors the sky"),
     o("look", "contrast_guard", Flag, "on", "swap in cream text when a picture is too dim to read on"),
+    o("look", "apps", Pick(&["auto", "dark", "light"]), "auto", "whether apps are asked for their dark or light theme; auto keeps what you chose elsewhere, dark if you never did. Seiza itself stays a night sky"),
     o("look", "clock", Pick(&["24", "12"]), "24", "24 or 12 hour clock"),
     o("window", "radius", Num(0.0, 32.0), "14", "corner roundness, in pixels"),
     o("window", "border", Num(0.0, 8.0), "2", "frame thickness, in pixels"),
