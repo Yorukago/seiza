@@ -109,8 +109,13 @@ pub fn appear(content: &Canvas, e: f32, rows: std::ops::Range<usize>) -> Canvas 
         return content.clone();
     }
     let mut out = Canvas { w: content.w, h: content.h, px: vec![0; content.w * content.h] };
-    out.over_faded(content, ((1.0 - e) * SLIDE).round() as i32, e, rows);
+    appear_onto(&mut out, content, e, rows);
     out
+}
+
+/// `appear`, drawn straight over what is on `cv` (a dimmed screen), with no canvas in between.
+pub fn appear_onto(cv: &mut Canvas, content: &Canvas, e: f32, rows: std::ops::Range<usize>) {
+    cv.over_faded(content, ((1.0 - e) * SLIDE).round() as i32, e, if e >= 1.0 { 0..content.h } else { rows });
 }
 
 /// `content` at visibility `e` for something that comes in from the right edge (the side panel).
@@ -292,7 +297,7 @@ mod tests {
 
     #[test]
     fn wrap_breaks_at_spaces_and_never_loses_a_word() {
-        let mut t = Text::new(crate::draw::load_font(), 13.0);
+        let mut t = Text::new(crate::draw::shared_font(), 13.0);
         let text = "the quick brown fox jumps over the lazy dog";
         let lines = wrap(&mut t, text, 100.0);
         assert!(lines.len() > 1 && lines.iter().all(|l| t.width(l) <= 100.0 || !l.contains(' ')));

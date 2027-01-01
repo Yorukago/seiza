@@ -5,3 +5,8 @@ resolver = "3"
 # Software rendering: unoptimised builds are far too slow, so `cargo run` is always fast.
 [profile.dev]
 opt-level = 3
+
+# the drawing helpers live in seiza-common and run per pixel: let them be inlined into the satellites
+[profile.release]
+lto = "thin"
+codegen-units = 1

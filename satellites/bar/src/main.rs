@@ -4,7 +4,7 @@
 mod menu;
 mod tray;
 
-use std::{process::Command, sync::{Arc, Mutex, mpsc}, thread, time::{Duration, Instant}};
+use std::{process::Command, sync::{Arc, Mutex, mpsc, atomic::{AtomicBool, Ordering::Relaxed}}, thread, time::{Duration, Instant}};
 
 use seiza_common::{
     local_time,
@@ -143,23 +143,70 @@ fn launch(cmd: &mut Command) {
     }
 }
 
-/// Reads every 2 s, or soon after a poke (something changed the volume); returns the poke end.
-fn spawn_poller(cell: Arc<Mutex<Option<Polled>>>) -> mpsc::Sender<()> {
-    let (poke, poked) = mpsc::channel::<()>();
+/// Something to read again now.
+#[derive(Clone, Copy, PartialEq)]
+enum Poke {
+    All, // a click: anything may have changed
+    Audio,
+    Media,
+}
+
+/// A `pactl subscribe` line about a device or the default one. Not streams, and not the clients that
+/// come and go with every `wpctl` we run ourselves.
+fn audio_event(line: &str) -> bool {
+    [" on sink #", " on source #", " on server"].iter().any(|k| line.contains(k))
+}
+
+/// Whether a reading is due: every 2 s, or only as a safety net while an event stream is telling us of changes.
+fn stale(read: Option<Instant>, live: bool) -> bool {
+    read.is_none_or(|t| t.elapsed() >= Duration::from_secs(if live { 30 } else { 2 }))
+}
+
+/// Reads when an event stream or a click pokes it; returns the poke end.
+fn spawn_poller(cell: Arc<Mutex<Option<Polled>>>, fresh: channel::Sender<()>) -> mpsc::Sender<Poke> {
+    static AUDIO_LIVE: AtomicBool = AtomicBool::new(false);
+    static MEDIA_LIVE: AtomicBool = AtomicBool::new(false);
+    let (poke, poked) = mpsc::channel::<Poke>();
+    let mut pactl = Command::new("pactl");
+    pactl.arg("subscribe").env("LC_ALL", "C");
+    let tx = poke.clone();
+    seiza_common::sys::follow(pactl, &AUDIO_LIVE, move |l| {
+        if audio_event(l) {
+            let _ = tx.send(Poke::Audio);
+        }
+    });
+    let mut playerctl = Command::new("playerctl");
+    playerctl.args(["-a", "metadata", "--follow", "--format", "{{playerName}}\t{{status}}\t{{artist}}\t{{title}}"]);
+    let tx = poke.clone();
+    seiza_common::sys::follow(playerctl, &MEDIA_LIVE, move |_| {
+        let _ = tx.send(Poke::Media);
+    });
     thread::spawn(move || {
-        let mut n = 0u32;
-        let (mut net, mut bt) = ("", false);
+        let (mut volume, mut mic, mut media, mut net, mut bt) = (None, None, None, "", false);
+        let (mut audio_at, mut media_at, mut net_at) = (None::<Instant>, None::<Instant>, None::<Instant>);
         loop {
-            if n.is_multiple_of(5) { // network and bluetooth hardly change: every 10 s, not every 2 s
-                (net, bt) = (read_net(), read_bt());
+            if net_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(10)) { // network and bluetooth hardly change
+                (net, bt, net_at) = (read_net(), read_bt(), Some(Instant::now()));
             }
-            n += 1;
-            let p = Polled { volume: read_volume("@DEFAULT_AUDIO_SINK@"), mic: read_volume("@DEFAULT_AUDIO_SOURCE@"), media: read_media(), net, bt, unread: seiza_common::notes::unread() };
-            *cell.lock().unwrap() = Some(p);
+            if stale(audio_at, AUDIO_LIVE.load(Relaxed)) {
+                (volume, mic) = (read_volume("@DEFAULT_AUDIO_SINK@"), read_volume("@DEFAULT_AUDIO_SOURCE@"));
+                audio_at = Some(Instant::now());
+            }
+            if stale(media_at, MEDIA_LIVE.load(Relaxed)) {
+                (media, media_at) = (read_media(), Some(Instant::now()));
+            }
+            *cell.lock().unwrap() = Some(Polled { volume, mic, media: media.clone(), net, bt, unread: seiza_common::notes::unread() });
+            let _ = fresh.send(());
             match poked.recv_timeout(Duration::from_secs(2)) {
-                Ok(()) => {
-                    n = 0; // network and bluetooth too: the poke may be about them
-                    thread::sleep(Duration::from_millis(80)); // let the wpctl that caused the poke finish
+                Ok(first) => {
+                    thread::sleep(Duration::from_millis(80)); // let the wpctl that caused the poke finish, and a burst arrive
+                    for p in std::iter::once(first).chain(poked.try_iter()) {
+                        match p {
+                            Poke::All => (audio_at, media_at, net_at) = (None, None, None), // network and bluetooth too: the click may be about them
+                            Poke::Audio => audio_at = None,
+                            Poke::Media => media_at = None,
+                        }
+                    }
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -167,6 +214,11 @@ fn spawn_poller(cell: Arc<Mutex<Option<Polled>>>) -> mpsc::Sender<()> {
         }
     });
     poke
+}
+
+/// The parts of a state the bar draws.
+fn shows(s: &seiza_common::State) -> (&str, &str, &str, bool, &[seiza_common::Star]) {
+    (&s.constellation, &s.layout, &s.current, s.overview, &s.stars)
 }
 
 /// Cut `s` to fit `max` pixels, with an ellipsis.
@@ -189,18 +241,18 @@ fn wpctl(args: &'static [&'static str]) {
 }
 
 /// Right click on the network icon: the Wi-Fi radio on or off. Not on a cable, where it would change nothing you see.
-fn toggle_wifi(poke: mpsc::Sender<()>) {
+fn toggle_wifi(poke: mpsc::Sender<Poke>) {
     thread::spawn(move || {
         let on = Command::new("nmcli").args(["radio", "wifi"]).output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "enabled");
         let _ = Command::new("nmcli").args(["radio", "wifi", if on { "off" } else { "on" }]).status();
-        let _ = poke.send(());
+        let _ = poke.send(Poke::All);
     });
 }
 
-fn toggle_bluetooth(on: bool, poke: mpsc::Sender<()>) {
+fn toggle_bluetooth(on: bool, poke: mpsc::Sender<Poke>) {
     thread::spawn(move || {
         let _ = Command::new("bluetoothctl").args(["power", if on { "off" } else { "on" }]).status();
-        let _ = poke.send(());
+        let _ = poke.send(Poke::All);
     });
 }
 
@@ -273,7 +325,7 @@ struct Bar {
     last_poll: Option<Instant>,
     unread: usize, // notifications the panel has not shown yet: a dot on the network icons, which open it
     polled: Arc<Mutex<Option<Polled>>>, // the worker's latest reading
-    poke: mpsc::Sender<()>,             // read again now, not in 2 s
+    poke: mpsc::Sender<Poke>,             // read again now
     vol_hit: (f32, f32), // x range of the volume widget: scroll changes it, click mutes
     mode_hit: (f32, f32), // the mode icon: opens the constellation view
     hover_star: Option<usize>, // the star the pointer is on, to name it
@@ -676,8 +728,11 @@ impl Bar {
 impl CompositorHandler for Bar {
     fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
     fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
-    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
+    fn frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
         self.frame_pending = false;
+        if self.dirty {
+            self.tick(qh); // something changed while the last frame was on its way
+        }
     }
     fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, s: &wl_surface::WlSurface, o: &wl_output::WlOutput) {
         if s == self.layer.wl_surface() {
@@ -810,7 +865,7 @@ impl PointerHandler for Bar {
                         Act::Shot => launch(Command::new("seiza-shot").arg("area")),
                         Act::Mic => {
                             wpctl(&["set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"]);
-                            let _ = self.poke.send(());
+                            let _ = self.poke.send(Poke::All);
                         }
                         Act::Panel => launch(&mut Command::new("seiza-panel")),
                     }
@@ -819,7 +874,7 @@ impl PointerHandler for Bar {
             match e.kind {
                 PointerEventKind::Press { button: BTN_LEFT, .. } if on_volume => {
                     wpctl(&["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]);
-                    let _ = self.poke.send(());
+                    let _ = self.poke.send(Poke::All);
                 }
                 PointerEventKind::Press { button: BTN_LEFT, .. } if x >= self.mode_hit.0 && x < self.mode_hit.1 => {
                     launch(&mut Command::new("seiza-carousel")); // the constellation view is its own program (pressing again closes it)
@@ -827,7 +882,7 @@ impl PointerHandler for Bar {
                 PointerEventKind::Axis { vertical, .. } if on_volume && vertical.absolute != 0.0 => {
                     // scrolling up (negative) raises it; -l 1.0 stops it at 100%
                     wpctl(if vertical.absolute < 0.0 { &["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+"] } else { &["set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"] });
-                    let _ = self.poke.send(());
+                    let _ = self.poke.send(Poke::All);
                 }
                 _ => {}
             }
@@ -883,7 +938,8 @@ fn main() {
 
     let (menus, menus_rx) = channel::channel::<menu::Menu>();
     let polled = Arc::new(Mutex::new(None));
-    let poke = spawn_poller(polled.clone());
+    let (fresh, fresh_rx) = channel::channel();
+    let poke = spawn_poller(polled.clone(), fresh);
     let mut app = Bar {
         registry_state: RegistryState::new(&globals),
         seat_state: SeatState::new(&globals, &qh),
@@ -959,13 +1015,19 @@ fn main() {
     let primary = on.is_none();
     let (tx, rx) = channel::channel();
     thread::spawn(move || seiza_common::subscribe(|st| tx.send(st).is_ok()));
+    let state_qh = qh.clone();
     handle
         .insert_source(rx, move |ev, _, app: &mut Bar| {
             if let channel::Event::Msg(mut st) = ev {
                 let view = st.view_of(on.as_deref()); // each monitor has its own current star and overview
                 (st.current, st.overview, st.zoom, st.cam, st.screen) = (view.current, view.overview, view.zoom, view.cam, view.screen);
+                // the camera changes on every frame of a glide and the bar does not show it
+                let changed = app.state.as_ref().is_none_or(|o| shows(o) != shows(&st));
                 app.state = Some(st);
-                app.dirty = true;
+                if changed {
+                    app.dirty = true;
+                    app.tick(&state_qh);
+                }
             }
         })
         .unwrap();
@@ -981,6 +1043,8 @@ fn main() {
         app.tray = tray::Tray::start(wake);
     }
     handle.insert_source(wake_rx, |_, _, app: &mut Bar| app.dirty = true).unwrap();
+    let fresh_qh = menu_qh.clone();
+    handle.insert_source(fresh_rx, move |_, _, app: &mut Bar| app.tick(&fresh_qh)).unwrap();
     let qh_menu = menu_qh;
     handle
         .insert_source(menus_rx, move |ev, _, app: &mut Bar| {
@@ -1015,6 +1079,20 @@ mod tests {
         assert_eq!(tip_box(500.0, 76.0, 1000.0), (450.0, 100.0), "centred under the star");
         assert_eq!(tip_box(10.0, 76.0, 1000.0).0, 0.0, "not off the left edge");
         assert_eq!(tip_box(995.0, 76.0, 1000.0).0, 900.0, "not off the right edge");
+    }
+}
+
+#[cfg(test)]
+mod poll_tests {
+    use super::*;
+
+    #[test]
+    fn only_device_events_and_old_readings_cause_a_read() {
+        assert!(audio_event("Event 'change' on sink #56") && audio_event("Event 'change' on source #57") && audio_event("Event 'change' on server #0"));
+        assert!(!audio_event("Event 'new' on client #9") && !audio_event("Event 'change' on sink-input #3"));
+        let ago = |s| Instant::now().checked_sub(Duration::from_secs(s));
+        assert!(stale(None, true) && stale(ago(3), false) && stale(ago(31), true));
+        assert!(!stale(ago(3), true) && !stale(ago(0), false));
     }
 }
 

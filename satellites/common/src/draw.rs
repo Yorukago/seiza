@@ -2,6 +2,7 @@
 //! shapes, and text. Pixels are premultiplied ARGB8888, as wl_shm expects.
 use std::collections::HashMap;
 
+use ab_glyph::{Font as _, FontVec, ScaleFont};
 use fontdue::{Font, FontSettings};
 use crate::config;
 
@@ -16,15 +17,10 @@ fn font_file(family: &str) -> Option<String> {
 }
 
 /// The font, parsed once per process and shared: parsing a Nerd Font takes ~100 ms, so every `Text` of a
-/// satellite should be made from this (`Text::new` takes it as it is) instead of from `load_font`.
+/// satellite should be made from this (`Text::new` takes it as it is).
 pub fn shared_font() -> std::sync::Arc<Font> {
     static F: std::sync::OnceLock<std::sync::Arc<Font>> = std::sync::OnceLock::new();
     F.get_or_init(|| std::sync::Arc::new(parse_font())).clone()
-}
-
-/// An owned copy of the shared font (copying it still costs a few tens of ms: prefer `shared_font`).
-pub fn load_font() -> Font {
-    (*shared_font()).clone()
 }
 
 /// First usable font: the one named by `look { font }`, else Maple Mono NF, else JetBrains Mono, else the
@@ -49,13 +45,42 @@ fn parse_font() -> Font {
 }
 
 /// A Japanese-capable font for the glyphs the main one lacks; loaded once, None if fontconfig has none.
-fn cjk_font() -> Option<&'static Font> {
-    static F: std::sync::OnceLock<Option<Font>> = std::sync::OnceLock::new();
+/// ab_glyph reads a glyph only when it is asked for, so the tens of thousands we never draw cost nothing.
+fn cjk_font() -> Option<&'static FontVec> {
+    static F: std::sync::OnceLock<Option<FontVec>> = std::sync::OnceLock::new();
     F.get_or_init(|| {
-        let out = std::process::Command::new("fc-match").args(["-f", "%{file}", "sans:lang=ja"]).output().ok()?;
-        Font::from_bytes(std::fs::read(String::from_utf8(out.stdout).ok()?).ok()?, FontSettings::default()).ok()
+        let out = std::process::Command::new("fc-match").args(["-f", "%{index}|%{file}", "sans:lang=ja"]).output().ok()?;
+        let out = String::from_utf8(out.stdout).ok()?;
+        let (index, file) = out.split_once('|')?;
+        let index = index.parse::<u32>().ok()? & 0xFFFF; // the high half names a variable font's instance
+        FontVec::try_from_vec_and_index(std::fs::read(file).ok()?, index).ok()
     })
     .as_ref()
+}
+
+/// `ch` from the fallback font, in fontdue's terms: `px` is the em size, `ymin` is how far the bitmap's
+/// bottom sits above the baseline. None if that font lacks it too.
+fn cjk_glyph(ch: char, px: f32) -> Option<(fontdue::Metrics, Vec<u8>)> {
+    let font = cjk_font()?;
+    let id = font.glyph_id(ch);
+    if id.0 == 0 {
+        return None;
+    }
+    // ab_glyph's scale is the line height, not the em
+    let scale = px * font.height_unscaled() / font.units_per_em()?;
+    let mut m = fontdue::Metrics { advance_width: font.as_scaled(scale).h_advance(id), ..Default::default() };
+    let mut bitmap = Vec::new();
+    if let Some(outline) = font.outline_glyph(id.with_scale(scale)) { // a space has no outline
+        let b = outline.px_bounds();
+        (m.xmin, m.ymin, m.width, m.height) = (b.min.x as i32, -b.max.y as i32, b.width() as usize, b.height() as usize);
+        bitmap = vec![0; m.width * m.height];
+        outline.draw(|x, y, cover| {
+            if let Some(p) = bitmap.get_mut(y as usize * m.width + x as usize) {
+                *p = (cover.clamp(0.0, 1.0) * 255.0) as u8;
+            }
+        });
+    }
+    Some((m, bitmap))
 }
 
 /// Colour emoji: the bitmaps in Noto Color Emoji (or any CBDT/sbix emoji font fontconfig names for "emoji").
@@ -211,6 +236,13 @@ impl Canvas {
         }
     }
 
+    /// A canvas of one colour: what `round_rect` over all of an empty one gives, without the per-pixel shape test.
+    pub fn filled(w: usize, h: usize, c: Rgba) -> Canvas {
+        let a = (c[3].clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+        let ch = |i: usize| ((c[i].clamp(0.0, 1.0) * 255.0 + 0.5) as u32 * a + 127) / 255;
+        Canvas { w, h, px: vec![a << 24 | ch(0) << 16 | ch(1) << 8 | ch(2); w * h] }
+    }
+
     /// A rounded rectangle with antialiased edges (radius r; r = h/2 makes a pill).
     pub fn round_rect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, c: Rgba) {
         let (x0, x1) = ((x.floor().max(0.0)) as usize, ((x + w).ceil() as usize).min(self.w));
@@ -267,11 +299,7 @@ impl Canvas {
                 if *s == 0 {
                     continue;
                 }
-                let f = |sh: u32| ((*s >> sh & 255) * k) >> 8;
-                let (sa, dv) = (f(24), *d);
-                let inv = 255 - sa;
-                let ch = |sh: u32| (f(sh) + (dv >> sh & 255) * inv / 255).min(255) << sh;
-                *d = ch(24) | ch(16) | ch(8) | ch(0);
+                *d = blend_faded(*d, *s, k);
             }
         }
     }
@@ -353,46 +381,48 @@ pub fn wash(px: &mut [u32], w: usize, season: crate::Season) {
     }
 }
 
+/// Premultiplied `s`, faded to `k`/256, over `d`.
+#[inline]
+fn blend_faded(d: u32, s: u32, k: u32) -> u32 {
+    let f = |sh: u32| ((s >> sh & 255) * k) >> 8;
+    let inv = 255 - f(24);
+    let ch = |sh: u32| (f(sh) + (d >> sh & 255) * inv / 255).min(255) << sh;
+    ch(24) | ch(16) | ch(8) | ch(0)
+}
+
+/// `a` to `b` by `f`/256, all four channels at once (two per multiplication).
+#[inline]
+fn lerp(a: u32, b: u32, f: u32) -> u32 {
+    const M: u32 = 0x00FF_00FF;
+    let low = (((a & M) * (256 - f) + (b & M) * f) >> 8) & M;
+    let high = ((a >> 8 & M) * (256 - f) + (b >> 8 & M) * f) & !M;
+    low | high
+}
+
 /// Draw `src` onto `dst` scaled by `s` about `c`, shifted down by `dy`, at opacity `a`.
 /// `area` limits the work to the box the scaled content can reach (x, y, w, h in dst).
+/// It runs on every frame of an opening window, so it is all whole numbers.
 pub fn composite(dst: &mut Canvas, src: &Canvas, c: (f32, f32), s: f32, dy: f32, a: f32, area: Option<(f32, f32, f32, f32)>) {
+    if s == 1.0 && dy.fract() == 0.0 {
+        dst.over_faded(src, dy as i32, a, 0..src.h); // no resampling
+        return;
+    }
     let (ax, ay, aw, ah) = area.unwrap_or((0.0, 0.0, dst.w as f32, dst.h as f32));
     let (x0, x1) = (ax.max(0.0) as usize, ((ax + aw) as usize).min(dst.w));
     let (y0, y1) = (ay.max(0.0) as usize, ((ay + ah) as usize).min(dst.h));
-    let at = |x: i32, y: i32| -> [f32; 4] {
-        if x < 0 || y < 0 || x >= src.w as i32 || y >= src.h as i32 {
-            return [0.0; 4];
-        }
-        let p = src.px[y as usize * src.w + x as usize];
-        [(p >> 24) as f32, (p >> 16 & 255) as f32, (p >> 8 & 255) as f32, (p & 255) as f32]
-    };
-    let still = s == 1.0 && dy.fract() == 0.0; // no resampling: most of the content is empty, skip it
+    let split = |v: f32| (v.floor() as i32, ((v - v.floor()) * 256.0) as u32);
+    let columns: Vec<(i32, u32)> = (x0..x1).map(|x| split((x as f32 + 0.5 - c.0) / s + c.0 - 0.5)).collect();
+    let at = |x: i32, y: i32| if x < 0 || y < 0 || x >= src.w as i32 || y >= src.h as i32 { 0 } else { src.px[y as usize * src.w + x as usize] };
+    let k = (a.clamp(0.0, 1.0) * 256.0) as u32;
     for y in y0..y1 {
-        for x in x0..x1 {
-            if still {
-                let (sx, sy) = (x as i32, y as i32 - dy as i32);
-                let p = if sx < 0 || sy < 0 || sx >= src.w as i32 || sy >= src.h as i32 { 0 } else { src.px[sy as usize * src.w + sx as usize] };
-                if p == 0 {
-                    continue;
-                }
-                let m = [(p >> 24) as f32, (p >> 16 & 255) as f32, (p >> 8 & 255) as f32, (p & 255) as f32];
-                let sa = m[0] * a / 255.0;
-                let d = dst.px[y * dst.w + x];
-                let ch = |shift: u32, v: f32| ((d >> shift & 255) as f32 * (1.0 - sa) + v * a).min(255.0) as u32;
-                dst.px[y * dst.w + x] = ((sa * 255.0).min(255.0) as u32 + ((d >> 24 & 255) as f32 * (1.0 - sa)) as u32).min(255) << 24 | ch(16, m[1]) << 16 | ch(8, m[2]) << 8 | ch(0, m[3]);
-                continue;
-            }
-            let (sx, sy) = ((x as f32 + 0.5 - c.0) / s + c.0 - 0.5, (y as f32 + 0.5 - dy - c.1) / s + c.1 - 0.5);
-            let (ix, iy, fx, fy) = (sx.floor() as i32, sy.floor() as i32, sx - sx.floor(), sy - sy.floor());
+        let (iy, fy) = split((y as f32 + 0.5 - dy - c.1) / s + c.1 - 0.5);
+        for (d, &(ix, fx)) in dst.px[y * dst.w + x0..y * dst.w + x1].iter_mut().zip(&columns) {
             let (p00, p10, p01, p11) = (at(ix, iy), at(ix + 1, iy), at(ix, iy + 1), at(ix + 1, iy + 1));
-            let m = |i: usize| (p00[i] * (1.0 - fx) + p10[i] * fx) * (1.0 - fy) + (p01[i] * (1.0 - fx) + p11[i] * fx) * fy;
-            let sa = m(0) * a / 255.0; // premultiplied: the source alpha scales every channel
-            if sa <= 0.0 {
-                continue;
+            // most of a window is flat colour or nothing at all: no mixing to do there
+            let p = if p00 == p10 && p00 == p01 && p00 == p11 { p00 } else { lerp(lerp(p00, p10, fx), lerp(p01, p11, fx), fy) };
+            if p != 0 {
+                *d = blend_faded(*d, p, k);
             }
-            let d = dst.px[y * dst.w + x];
-            let ch = |shift: u32, v: f32| ((d >> shift & 255) as f32 * (1.0 - sa) + v * a).min(255.0) as u32;
-            dst.px[y * dst.w + x] = ((sa * 255.0).min(255.0) as u32 + ((d >> 24 & 255) as f32 * (1.0 - sa)) as u32).min(255) << 24 | ch(16, m(1)) << 16 | ch(8, m(2)) << 8 | ch(0, m(3));
         }
     }
 }
@@ -417,11 +447,9 @@ impl Text {
 
     pub fn glyph(&mut self, ch: char) -> &(fontdue::Metrics, Vec<u8>) {
         self.cache.entry(ch).or_insert_with(|| {
-            // the CJK font is huge to parse, so only look at it for a glyph the main font lacks
-            match (self.font.lookup_glyph_index(ch) == 0).then(cjk_font).flatten() {
-                Some(f) if f.lookup_glyph_index(ch) != 0 => f.rasterize(ch, self.px),
-                _ => self.font.rasterize(ch, self.px),
-            }
+            // the CJK font is a big file, so only look at it for a glyph the main font lacks
+            let fallback = if self.font.lookup_glyph_index(ch) == 0 { cjk_glyph(ch, self.px) } else { None };
+            fallback.unwrap_or_else(|| self.font.rasterize(ch, self.px))
         })
     }
 
@@ -753,6 +781,24 @@ pub fn fit(t: &mut Text, s: &str, room: f32) -> String {
 }
 
 #[cfg(test)]
+mod cjk_tests {
+    use super::*;
+
+    #[test]
+    fn a_japanese_glyph_comes_from_the_fallback_and_sits_on_the_baseline() {
+        if cjk_font().is_none_or(|f| f.glyph_id('あ').0 == 0) {
+            return; // no Japanese font on this machine: nothing to check
+        }
+        let (m, bitmap) = cjk_glyph('漢', 20.0).unwrap();
+        assert!(bitmap.iter().any(|&a| a > 200), "it has ink");
+        assert_eq!(bitmap.len(), m.width * m.height);
+        assert!((14..=22).contains(&m.width) && (14..=22).contains(&m.height), "about an em: {m:?}");
+        assert!((-5..=1).contains(&m.ymin), "it dips a little below the baseline: {m:?}");
+        assert!((m.advance_width - 20.0).abs() < 1.5, "full width: {m:?}");
+    }
+}
+
+#[cfg(test)]
 mod emoji_tests {
     use super::*;
 
@@ -761,12 +807,35 @@ mod emoji_tests {
         if emoji_face().is_none() {
             return; // no emoji font on this machine: nothing to check
         }
-        let mut t = Text::new(load_font(), 20.0);
+        let mut t = Text::new(shared_font(), 20.0);
         assert!(t.width("😀") > 10.0, "it takes room");
         assert_eq!(t.width("a\u{FE0F}"), t.width("a"), "a variation selector takes none");
         let mut cv = Canvas { w: 60, h: 40, px: vec![0; 60 * 40] };
         t.draw(&mut cv, 4.0, 28.0, "😀", [1.0, 1.0, 1.0, 1.0]);
         let yellow = cv.px.iter().any(|&p| p >> 24 > 200 && (p >> 16 & 255) > 200 && (p >> 8 & 255) > 150 && (p & 255) < 120);
         assert!(yellow, "the grin is drawn in colour, not in the text colour");
+    }
+}
+
+#[cfg(test)]
+mod fast_tests {
+    use super::*;
+
+    #[test]
+    fn a_filled_canvas_matches_a_full_rect() {
+        let c = [0.1, 0.2, 0.6, 0.7];
+        let mut a = Canvas { w: 5, h: 4, px: vec![0; 20] };
+        a.round_rect(0.0, 0.0, 5.0, 4.0, 0.0, c);
+        assert_eq!(Canvas::filled(5, 4, c).px, a.px);
+    }
+
+    #[test]
+    fn mixing_two_pixels_goes_channel_by_channel() {
+        assert_eq!(lerp(0xFF00_FF00, 0x00FF_00FF, 0), 0xFF00_FF00);
+        assert_eq!(lerp(0x0000_0000, 0xFFFF_FFFF, 128), 0x7F7F_7F7F);
+        let src = Canvas { w: 4, h: 4, px: vec![0xFFFF_FFFF; 16] };
+        let mut dst = Canvas { w: 4, h: 4, px: vec![0; 16] };
+        composite(&mut dst, &src, (2.0, 2.0), 0.5, 0.0, 1.0, None);
+        assert_eq!((dst.px[0], dst.px[5]), (0, 0xFFFF_FFFF), "shrunk to the middle");
     }
 }

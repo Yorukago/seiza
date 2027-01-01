@@ -3,7 +3,7 @@
 //! the stars as a list on the right. No Wayland in here, so the tests and `--dump` can run it.
 
 use seiza_common::{
-    draw::{load_font, Canvas, Text},
+    draw::{shared_font, Canvas, Text},
     figure, kit,
     palette::{palette, rgba},
 };
@@ -98,7 +98,7 @@ fn valid_star_name(s: &str) -> bool {
 
 impl Ui {
     pub fn new() -> Ui {
-        let font = load_font();
+        let font = shared_font();
         Ui {
             sky: Sky::default(),
             view: View::fit(&[], CANVAS_SIZE),
