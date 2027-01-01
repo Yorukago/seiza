@@ -458,6 +458,19 @@ void server_cursor_axis(struct wl_listener *listener, void *data) {
 	struct wlr_pointer_axis_event *event = data;
 	idle_activity(server);
 
+	/* SEIZA: in a strip star, Super+Shift + wheel steps along the columns */
+	struct tinywl_output *o = active_output(server);
+	struct wlr_keyboard *kb = wlr_seat_get_keyboard(server->seat);
+	if (!server->locked && main_mod_held(server) && kb && (wlr_keyboard_get_modifiers(kb) & WLR_MODIFIER_SHIFT) &&
+			o && o->current_star && o->current_star->strip) {
+		static int turned; /* a fine-grained wheel sends a notch in pieces of 120 */
+		turned += event->delta_discrete;
+		if (abs(turned) >= 120) {
+			seiza_ops.focus_dir(server, turned > 0 ? 1 : -1, 0);
+			turned = 0;
+		}
+		return;
+	}
 	/* SEIZA: Super + scroll zooms toward the cursor (scroll up = zoom in) and is
 	 * not forwarded to the app. */
 	if (!server->locked && main_mod_held(server) && event->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL) {

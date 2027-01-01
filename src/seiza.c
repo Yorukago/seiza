@@ -332,18 +332,19 @@ static double drop_amount(struct tinywl_toplevel *tl) {
 	return tl->hidden ? e : 1 - e;
 }
 
+#define STRIP_SECS 0.3
+
 /* How far a strip column still is from its place, in world units. */
-static double slide_left(struct tinywl_toplevel *tl) {
+double slide_left(struct tinywl_toplevel *tl) {
 	if (tl->slide_t0 == 0) {
 		return 0;
 	}
-	const struct motion *m = &tl->server->motion;
-	double p = (mono_s() - tl->slide_t0) / m->open_secs;
-	if (p >= 1.0) {
+	double left = 1 - (mono_s() - tl->slide_t0) / STRIP_SECS;
+	if (left <= 0) {
 		tl->slide_t0 = 0;
 		return 0;
 	}
-	return tl->slide_dx * (1 - fmin(1.0, motion_bezier(m->open_c, p)));
+	return tl->slide_dx * left * left * left; /* ease out: quick to answer, soft to land */
 }
 
 static void scale_buffer(struct wlr_scene_buffer *sb, int sx, int sy, void *data) {
@@ -433,7 +434,10 @@ void layout_toplevel(struct tinywl_toplevel *tl) {
 	tl->faded = 1.0f - alpha;
 	double drop = drop_amount(tl); /* before the check: this is what ends a slide */
 	double slide = slide_left(tl);
-	if (!tl->home || tl->offstrip || (tl->hidden && !tl->drop_t0)) { /* no output at all, or put away: nothing to draw */
+	bool column = tl->star && tl->star->strip && !tl->mode && !tl_scratch(tl);
+	double drag = column ? tl->star->strip_drag : 0;
+	/* an off-strip column is still drawn while it is sliding or being swiped */
+	if (!tl->home || (tl->offstrip && !tl->slide_t0 && !drag) || (tl->hidden && !tl->drop_t0)) { /* no output at all, or put away: nothing to draw */
 		tl->shot = (struct wlr_box){0};
 		wlr_scene_node_set_enabled(&tl->scene_tree->node, false);
 		return;
@@ -447,7 +451,7 @@ void layout_toplevel(struct tinywl_toplevel *tl) {
 	struct wlr_surface *surface = tl_surface(tl);
 	bool shown = surface && surface->mapped && !tl->home->overview;
 	struct wlr_box geo = tl_geometry(tl); /* the smaller window keeps its centre */
-	int px = offx + lround((tl->wx + slide) * z + (z - pz) * geo.width / 2), py = offy + lround(tl->wy * z + (z - pz) * geo.height / 2);
+	int px = offx + lround((tl->wx + (column ? tl->strip_off : 0) + drag + slide) * z + (z - pz) * geo.width / 2), py = offy + lround(tl->wy * z + (z - pz) * geo.height / 2);
 	py -= lround(drop * (py - ob.y + geo.height * pz + BORDER_W + GLOW_REACH));
 	/* Where the window's geometry is in the layout, and how much of it is on its home output. */
 	struct cbox win = {px, py, lround(geo.width * pz), lround(geo.height * pz)}, home_box = {ob.x, ob.y, ob.width, ob.height}, vis;
