@@ -32,6 +32,18 @@ pub fn url_place(place: &str) -> String {
 }
 
 #[cfg(test)]
+mod edit_tests {
+    #[test]
+    fn a_file_that_cannot_be_read_is_not_taken_for_an_empty_one() {
+        let p = std::env::temp_dir().join(format!("seiza-edit-{}", std::process::id()));
+        assert_eq!(super::read_to_edit(&p).unwrap(), "");
+        std::fs::write(&p, b"# caf\xe9\n").unwrap();
+        assert!(super::read_to_edit(&p).is_err());
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+#[cfg(test)]
 mod url_tests {
     #[test]
     fn a_city_with_accents_is_encoded_as_utf8() {
@@ -60,13 +72,22 @@ fn with_value(text: &str, key: &str, val: &str) -> String {
     out.join("\n") + "\n"
 }
 
+/// The text of a file that is about to be rewritten: empty when there is none yet, an error when it is there but
+/// cannot be read (not UTF-8, say), so it is not replaced by the little that was going to be added.
+pub fn read_to_edit(path: &std::path::Path) -> std::io::Result<String> {
+    match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        other => other,
+    }
+}
+
 pub fn set(file: &str, key: &str, val: &str) -> std::io::Result<()> {
     if crate::conf::set(file, key, val)? {
         return Ok(());
     }
     let p = path(file);
     std::fs::create_dir_all(p.parent().unwrap())?;
-    std::fs::write(&p, with_value(&std::fs::read_to_string(&p).unwrap_or_default(), key, val))
+    std::fs::write(&p, with_value(&read_to_edit(&p)?, key, val))
 }
 
 #[cfg(test)]

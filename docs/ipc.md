@@ -95,6 +95,7 @@ $ seiza subscribe | jq -c '[.current, .zoom]'
 | Field | Meaning |
 |---|---|
 | `constellation` | name of the open constellation |
+| `layout` | the active keyboard layout, such as `pt`; empty when there is only one |
 | `current` | the star the camera is in (the one under the screen centre; stays as it was in empty space) |
 | `overview` | true in the constellation view |
 | `zoom` | camera zoom, 1.0 = one world pixel per screen pixel |

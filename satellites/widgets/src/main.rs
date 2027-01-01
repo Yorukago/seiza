@@ -9,7 +9,7 @@ mod feeds;
 mod pomo;
 mod ui;
 
-use std::{sync::mpsc::{channel, Receiver}, time::Duration};
+use std::{process::Command, sync::{atomic::{AtomicBool, Ordering::Relaxed}, mpsc::{channel, Receiver}, Once}, time::Duration};
 
 use seiza_common::sys::{read_cpu_counters, read_load, read_ram_pct, read_temp};
 use smithay_client_toolkit::{
@@ -35,7 +35,7 @@ use smithay_client_toolkit::{
     },
     shm::{slot::SlotPool, Shm, ShmHandler},
 };
-use ui::{parse_media, Media, Pin, Pulse, Ui, MEDIA_FORMAT};
+use ui::{parse_media, Media, Pin, Pulse, Ui, CARD_PAD, MEDIA_FORMAT};
 
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
@@ -147,8 +147,27 @@ fn upgrade() {
     std::thread::spawn(move || seiza_common::command(&line));
 }
 
-// shortcut: one playerctl spawn a second while something plays (the progress bar needs it), one in five otherwise; a player started
-// elsewhere shows up within 5 s. Switch to `playerctl --follow` plus a local clock for the position if that is ever too slow.
+static MEDIA_LIVE: AtomicBool = AtomicBool::new(false);
+static MEDIA_CHANGED: AtomicBool = AtomicBool::new(false);
+
+fn follow_media() {
+    let mut playerctl = Command::new("playerctl");
+    playerctl.args(["-a", "metadata", "--follow", "--format", "{{playerName}}\t{{status}}\t{{title}}\t{{artist}}\t{{mpris:length}}\t{{mpris:artUrl}}"]);
+    seiza_common::sys::follow(playerctl, &MEDIA_LIVE, |_| MEDIA_CHANGED.store(true, Relaxed));
+}
+
+/// Seconds between full reads when nothing was announced. Without the event stream this is the old polling.
+fn reread_every(live: bool, playing: bool) -> u32 {
+    match (live, playing) {
+        (true, true) => 10, // a seek, which is not announced
+        (true, false) => 30,
+        (false, true) => 1,
+        (false, false) => 5,
+    }
+}
+
+// shortcut: between reads the position is counted here, so a seek or an odd playback speed shows up to 10 s
+// late; read `playerctl position` more often if that is ever noticed.
 fn read_media() -> Vec<Media> {
     let out = std::process::Command::new("playerctl").args(["-a", "metadata", "--format", MEDIA_FORMAT]).output();
     out.map(|o| parse_media(&String::from_utf8_lossy(&o.stdout))).unwrap_or_default()
@@ -167,6 +186,9 @@ fn load_pins(ui: &mut Ui) {
     }
 }
 
+/// The screen size and card places of the last frame, so that only they are damaged.
+type Drawn = ((u32, u32), Vec<(f32, f32, f32, f32)>);
+
 struct Widgets {
     registry_state: RegistryState,
     output_state: OutputState,
@@ -183,6 +205,7 @@ struct Widgets {
     size: (u32, u32), // logical
     configured: bool,
     shown: String,
+    drawn: Drawn,
     cpu_prev: Option<(u64, u64)>,
     ticks: u32,
     states: Receiver<seiza_common::State>,
@@ -233,7 +256,16 @@ impl Widgets {
             region.add(l(x), l(y), l(cw), l(ch));
         }
         surface.set_input_region(Some(region.wl_region()));
-        surface.damage_buffer(0, 0, w as i32, h as i32);
+        let rects = self.ui.rects(w as f32, h as f32);
+        if self.drawn.0 != (w, h) {
+            surface.damage_buffer(0, 0, w as i32, h as i32);
+        } else {
+            for &(x, y, cw, ch) in self.drawn.1.iter().chain(&rects) {
+                let pad = CARD_PAD as f32 * self.ui.scale() + 2.0; // the outline reaches past the card
+                surface.damage_buffer((x - pad) as i32, (y - pad) as i32, (cw + 2.0 * pad) as i32, (ch + 2.0 * pad) as i32);
+            }
+        }
+        self.drawn = ((w, h), rects);
         surface.frame(qh, FrameCallbackData(surface.clone()));
         self.frame_pending = true;
         buffer.attach_to(surface).expect("buffer attach");
@@ -243,8 +275,13 @@ impl Widgets {
     /// The compositor says the camera or the stars changed: cards pinned to a star move with it.
     fn state_changed(&mut self, qh: &QueueHandle<Self>) {
         if let Some(st) = self.states.try_iter().last() {
+            let (w, h) = self.physical();
+            let before = self.ui.rects(w as f32, h as f32);
             self.ui.set_view(&st);
-            self.request_draw(qh);
+            // a glide sends a state every frame; most move no card
+            if before != self.ui.rects(w as f32, h as f32) || self.shown != self.ui.key() {
+                self.request_draw(qh);
+            }
         }
     }
 
@@ -258,8 +295,15 @@ impl Widgets {
         self.cpu_prev = counters;
         self.ui.set_pulse(Pulse { cpu, ram: read_ram_pct(), temp: read_temp(), load: read_load() });
         self.ticks = self.ticks.wrapping_add(1);
-        if self.ui.cards.iter().any(|c| c == "media") && (self.ticks.is_multiple_of(5) || self.ui.players.iter().any(|m| m.playing)) {
-            self.ui.set_media(read_media());
+        if self.ui.cards.iter().any(|c| c == "media") {
+            static FOLLOWING: Once = Once::new();
+            FOLLOWING.call_once(follow_media);
+            let every = reread_every(MEDIA_LIVE.load(Relaxed), self.ui.players.iter().any(|m| m.playing));
+            if MEDIA_CHANGED.swap(false, Relaxed) || self.ticks.is_multiple_of(every) {
+                self.ui.set_media(read_media());
+            } else {
+                self.ui.advance_media();
+            }
         }
         {
             let f = self.feeds.lock().unwrap();
@@ -504,6 +548,7 @@ fn main() {
         size: (1, 1),
         configured: false,
         shown: String::new(),
+        drawn: ((0, 0), Vec::new()),
         cpu_prev: read_cpu_counters(),
         ticks: 0,
         states,
@@ -517,6 +562,13 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_event_stream_slows_the_polling_and_its_loss_restores_it() {
+        use super::reread_every;
+        assert_eq!((reread_every(false, true), reread_every(false, false)), (1, 5));
+        assert!(reread_every(true, true) >= 10 && reread_every(true, false) >= 30);
+    }
+
     #[test]
     fn no_file_means_all_three_cards() {
         let dir = std::env::temp_dir().join(format!("seiza-widgets-test-{}", std::process::id()));

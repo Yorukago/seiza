@@ -2887,6 +2887,7 @@ dependencies = [
 name = "seiza-common"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "fontdue",
  "kdl",
  "libc",

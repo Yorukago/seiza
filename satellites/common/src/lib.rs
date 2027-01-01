@@ -22,7 +22,7 @@ use std::{
     time::Duration,
 };
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Star {
     pub name: String,
     pub x: f64,
@@ -36,6 +36,7 @@ pub struct Star {
 #[derive(Clone, Debug)]
 pub struct State {
     pub constellation: String,
+    pub layout: String, // the active keyboard layout ("pt"); empty when there is only one
     pub current: String,
     pub overview: bool,
     pub zoom: f64,
@@ -76,6 +77,7 @@ impl State {
         let num = |a: &serde_json::Value, d: f64| a.as_f64().unwrap_or(d);
         Some(State {
             constellation: v["constellation"].as_str()?.to_string(),
+            layout: v["layout"].as_str().unwrap_or("").to_string(),
             current: v["current"].as_str().unwrap_or("").to_string(),
             overview: v["overview"].as_bool().unwrap_or(false),
             zoom: num(&v["zoom"], 1.0),

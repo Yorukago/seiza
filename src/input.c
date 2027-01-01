@@ -67,6 +67,13 @@ void keyboard_handle_key(
 			}
 			handled = handle_keybinding(server, modifiers, syms[i]) || handled;
 		}
+		/* Shift turns "1" into "!", so a bind like Super+Shift+1 is looked up by the unshifted key */
+		const xkb_keysym_t *base;
+		struct wlr_keyboard *kb = keyboard->wlr_keyboard;
+		if (!handled && (modifiers & KMOD_SHIFT) && xkb_keymap_key_get_syms_by_level(kb->keymap, keycode,
+				xkb_state_key_get_layout(kb->xkb_state, keycode), 0, &base) == 1) {
+			handled = handle_keybinding(server, modifiers, base[0]);
+		}
 	}
 
 	if (!handled) {
@@ -129,6 +136,7 @@ void server_new_keyboard(struct tinywl_server *server,
 	} else {
 		wlr_seat_set_keyboard(server->seat, keyboard->wlr_keyboard);
 	}
+	publish_state(server);
 	if (server->locked && server->lock && !wl_list_empty(&server->lock->surfaces)) {
 		struct wlr_session_lock_surface_v1 *ls = wl_container_of(server->lock->surfaces.next, ls, link);
 		lock_focus(server, ls->surface);

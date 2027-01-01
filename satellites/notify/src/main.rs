@@ -1,8 +1,9 @@
 //! seiza-notify: the desktop notification daemon (org.freedesktop.Notifications). Toasts stack under
 //! the bar at the top right and fade away; `notify-send` and every app that talks D-Bus lands here.
 //! If another daemon (mako, dunst) already owns the name this exits. `seiza-notify --dump out.ppm` draws a sample.
-//! Each toast has a × to dismiss it; the surface takes clicks only there, the rest falls through to the windows below.
-//! shortcut: no actions or icons, and history is only a log file for seiza-panel.
+//! Each toast has a × to dismiss it, and buttons for the actions its sender offers; one with a "default" action
+//! can be clicked anywhere. The surface takes clicks only there, the rest falls through to the windows below.
+//! shortcut: no icons, and history is only a log file for seiza-panel.
 use std::{
     collections::HashMap,
     sync::{
@@ -43,7 +44,9 @@ use zbus::zvariant::Value;
 const W: u32 = 354;
 const GAP: u32 = 12;
 const MAX_TOASTS: usize = 4;
-const H: u32 = MAX_TOASTS as u32 * 97 + (MAX_TOASTS as u32 - 1) * GAP; // four of the tallest toast (two body lines)
+const H: u32 = MAX_TOASTS as u32 * 129 + (MAX_TOASTS as u32 - 1) * GAP; // four of the tallest toast (two body lines and buttons)
+const BUTTONS_H: f32 = 32.0;
+const DEFAULT: &str = "default"; // the action of clicking the toast itself
 const BTN_LEFT: u32 = 0x110;
 const FADE: f32 = 0.25; // seconds to fade in and out
 const PATH: &str = "/org/freedesktop/Notifications";
@@ -56,6 +59,7 @@ struct Toast {
     summary: String,
     body: String,
     critical: bool,
+    actions: Vec<(String, String)>, // (key, label)
     born: Instant,
     ttl: Duration,
 }
@@ -199,7 +203,7 @@ fn slots(toasts: &[Toast], body: &mut Text) -> Vec<(f32, f32, Vec<String>)> {
         .take(MAX_TOASTS)
         .map(|t| {
             let lines = fit(body, &t.body, W as f32 - 44.0 - 18.0, 2);
-            let h = 65.0 + 16.0 * lines.len() as f32;
+            let h = 65.0 + 16.0 * lines.len() as f32 + if t.actions.iter().any(|a| a.0 != DEFAULT) { BUTTONS_H } else { 0.0 };
             let slot = (y, h, lines);
             y += h + GAP as f32;
             slot
@@ -212,9 +216,12 @@ fn close_box(y: f32) -> Rect {
     (W as f32 - 38.0, y + 12.0, 24.0, 24.0)
 }
 
-/// The toast whose × is under the point.
-fn hit(boxes: &[(u32, Rect)], x: f32, y: f32) -> Option<u32> {
-    boxes.iter().find(|(_, (bx, by, bw, bh))| x >= *bx && x < bx + bw && y >= *by && y < by + bh).map(|b| b.0)
+/// Something clickable: the toast it belongs to, where it is, and the action it invokes (None: the ×).
+type Spot = (u32, Rect, Option<String>);
+
+/// The first spot under the point; render lists a toast's × and buttons before the toast itself.
+fn hit(spots: &[Spot], x: f32, y: f32) -> Option<&Spot> {
+    spots.iter().find(|(_, (bx, by, bw, bh), _)| x >= *bx && x < bx + bw && y >= *by && y < by + bh)
 }
 
 fn ago(secs: u64) -> String {
@@ -225,13 +232,14 @@ fn ago(secs: u64) -> String {
     }
 }
 
-/// The canvas and where each toast's × is on it. `hover` is the toast whose × the pointer is over.
-fn render(toasts: &[Toast], now: Instant, hover: Option<u32>, fonts: &mut Fonts) -> (Canvas, Vec<(u32, Rect)>) {
+/// The canvas and what is clickable on it. `hover` is the pointer's place on the surface.
+fn render(toasts: &[Toast], now: Instant, hover: Option<(f32, f32)>, fonts: &mut Fonts) -> (Canvas, Vec<Spot>) {
     let (w, h) = (W as usize, H as usize);
     let mut cv = Canvas { w, h, px: vec![0; w * h] };
     let p = palette();
     let Fonts { small, title, body } = fonts;
-    let mut boxes = vec![];
+    let mut boxes: Vec<Spot> = vec![];
+    let under = |(bx, by, bw, bh): Rect| hover.is_some_and(|(x, y)| x >= bx && x < bx + bw && y >= by && y < by + bh);
     for (t, (y, th, lines)) in toasts.iter().zip(slots(toasts, body)) {
         let age = now.duration_since(t.born).as_secs_f32();
         let left = t.ttl.as_secs_f32() - age;
@@ -252,18 +260,30 @@ fn render(toasts: &[Toast], now: Instant, hover: Option<u32>, fonts: &mut Fonts)
         }
         small.draw(&mut cv, when_x, y + 28.0, &when, rgba(p.text, 0.45));
         let (bx, by, bw, bh) = close_box(y);
-        let (cx, cy, over) = (bx + bw / 2.0, by + bh / 2.0, hover == Some(t.id));
+        let (cx, cy, over) = (bx + bw / 2.0, by + bh / 2.0, under((bx, by, bw, bh)));
         if over {
             cv.round_rect(bx, by, bw, bh, bw / 2.0, rgba(p.text, 0.1));
         }
         let ink = rgba(p.text, if over { 0.9 } else { 0.5 });
         cv.polyline(&[(cx - 4.0, cy - 4.0), (cx + 4.0, cy + 4.0)], 1.5, ink);
         cv.polyline(&[(cx - 4.0, cy + 4.0), (cx + 4.0, cy - 4.0)], 1.5, ink);
-        boxes.push((t.id, (bx, by, bw, bh)));
+        boxes.push((t.id, (bx, by, bw, bh), None));
         let head = fit(title, &t.summary, tw, 1);
         title.draw(&mut cv, x, y + 48.0, head.first().map_or("", String::as_str), rgba(p.text, 1.0));
         for (j, l) in lines.iter().enumerate() {
             body.draw(&mut cv, x, y + 66.0 + 16.0 * j as f32, l, rgba(p.text, 0.75));
+        }
+        let mut left = x;
+        for (key, label) in t.actions.iter().filter(|a| a.0 != DEFAULT).take(3) {
+            let label = seiza_common::draw::fit(small, label, 76.0);
+            let r = (left, y + th - 36.0, small.width(&label) + 22.0, 24.0);
+            cv.round_rect(r.0, r.1, r.2, r.3, 12.0, rgba(p.text, if under(r) { 0.22 } else { 0.1 }));
+            small.draw(&mut cv, r.0 + 11.0, r.1 + 16.0, &label, rgba(p.text, 0.9));
+            boxes.push((t.id, r, Some(key.clone())));
+            left += r.2 + 6.0;
+        }
+        if t.actions.iter().any(|a| a.0 == DEFAULT) {
+            boxes.push((t.id, (0.0, y, W as f32, th), Some(DEFAULT.into())));
         }
         fade(&mut cv, y as usize, (y + th) as usize, vis);
     }
@@ -276,8 +296,8 @@ struct Notify {
     seat_state: SeatState,
     compositor: CompositorState,
     pointer: Option<wl_pointer::WlPointer>,
-    hover: Option<u32>,          // the toast whose × the pointer is over
-    boxes: Vec<(u32, Rect)>,     // where the ×s are on the surface, as of the last draw
+    hover: Option<(f32, f32)>,   // the pointer on the surface
+    boxes: Vec<Spot>,            // what is clickable, as of the last draw
     fonts: Fonts,
     shm: Shm,
     pool: SlotPool,
@@ -335,8 +355,8 @@ impl Notify {
         let (cv, boxes) = render(&self.toasts, Instant::now(), self.hover, &mut self.fonts);
         self.boxes = boxes;
         if let Ok(region) = Region::new(&self.compositor) {
-            for (_, (x, y, w, h)) in &self.boxes {
-                region.add(*x as i32, *y as i32, *w as i32, *h as i32); // only the ×s take clicks
+            for (_, (x, y, w, h), _) in &self.boxes {
+                region.add(*x as i32, *y as i32, *w as i32, *h as i32); // only these take clicks
             }
             self.layer.wl_surface().set_input_region(Some(region.wl_region()));
         }
@@ -411,12 +431,17 @@ impl PointerHandler for Notify {
             if &e.surface != self.layer.wl_surface() {
                 continue;
             }
-            let over = hit(&self.boxes, e.position.0 as f32, e.position.1 as f32);
+            let at = (e.position.0 as f32, e.position.1 as f32);
             match e.kind {
-                PointerEventKind::Motion { .. } | PointerEventKind::Enter { .. } => self.hover = over,
+                PointerEventKind::Motion { .. } | PointerEventKind::Enter { .. } => self.hover = Some(at),
                 PointerEventKind::Leave { .. } => self.hover = None,
                 PointerEventKind::Press { button: BTN_LEFT, .. } => {
-                    if let Some(id) = over {
+                    if let Some((id, _, action)) = hit(&self.boxes, at.0, at.1).cloned() {
+                        if let Some(key) = action
+                            && let Some(bus) = &self.bus
+                        {
+                            let _ = bus.emit_signal(None::<&str>, PATH, IFACE, "ActionInvoked", &(id, key));
+                        }
                         self.toasts.retain(|t| t.id != id);
                         self.signal_closed(id, 2); // 2 = dismissed by the user
                         self.hover = None;
@@ -475,16 +500,17 @@ impl Server {
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Server {
     fn get_capabilities(&self) -> Vec<&str> {
-        vec!["body"]
+        vec!["body", "actions"]
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn notify(&self, app: &str, replaces: u32, _icon: &str, summary: &str, body: &str, _actions: Vec<&str>, hints: HashMap<&str, Value<'_>>, timeout: i32) -> u32 {
+    fn notify(&self, app: &str, replaces: u32, _icon: &str, summary: &str, body: &str, actions: Vec<&str>, hints: HashMap<&str, Value<'_>>, timeout: i32) -> u32 {
         let id = if replaces != 0 { replaces } else { self.next.fetch_add(1, Ordering::Relaxed) };
         let critical = hints.get("urgency").and_then(|v| u8::try_from(v).ok()) == Some(2);
         // -1 = the daemon's choice, 0 = never expires (capped at 30 s, so a forgotten one cannot pile up)
         let ttl = Duration::from_millis(match timeout { t if t > 0 => t as u64, 0 => 30_000, _ if critical => 15_000, _ => 6_000 });
-        self.send(Msg::Show(Toast { id, app: app.into(), summary: summary.into(), body: plain(body), critical, born: Instant::now(), ttl }));
+        let actions = actions.as_chunks::<2>().0.iter().map(|[k, l]| (k.to_string(), l.to_string())).collect(); // sent as key, label, key, label..
+        self.send(Msg::Show(Toast { id, app: app.into(), summary: summary.into(), body: plain(body), critical, actions, born: Instant::now(), ttl }));
         id
     }
 
@@ -516,7 +542,7 @@ fn battery_alert(seen: u8, pct: u32, charging: bool) -> (u8, Option<Toast>) {
         return (level, None);
     }
     let (summary, body, ttl) = if level == 2 { ("Battery very low", format!("{pct}% left, plug in now"), 30) } else { ("Battery low", format!("{pct}% left, plug in soon"), 10) };
-    (level, Some(Toast { id: BATTERY_ID, app: "battery".into(), summary: summary.into(), body, critical: level == 2, born: Instant::now(), ttl: Duration::from_secs(ttl) }))
+    (level, Some(Toast { id: BATTERY_ID, app: "battery".into(), summary: summary.into(), body, critical: level == 2, actions: vec![], born: Instant::now(), ttl: Duration::from_secs(ttl) }))
 }
 
 /// Looks at the battery once a minute and raises a toast through the same queue D-Bus callers use.
@@ -540,7 +566,7 @@ fn watch_battery(tx: Sender<Msg>, conn: Connection, qh: QueueHandle<Notify>) {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--dump") {
-        let t = |id, summary: &str, body: &str, critical, secs: u64| Toast { id, app: "notify-send".into(), summary: summary.into(), body: body.into(), critical, born: Instant::now() - Duration::from_secs(secs), ttl: Duration::from_secs(secs + 9) };
+        let t = |id, summary: &str, body: &str, critical, secs: u64| Toast { id, app: "notify-send".into(), summary: summary.into(), body: body.into(), critical, actions: vec![], born: Instant::now() - Duration::from_secs(secs), ttl: Duration::from_secs(secs + 9) };
         let toasts = [t(1, "seiza.kdl has 1 mistake(s)", "line 12: unknown key \"zoom\" in the motion block, so the rest of the file was still applied", true, 1), t(2, "Download finished", "debian-13.iso", false, 60)];
         let (cv, _) = render(&toasts, Instant::now(), None, &mut Fonts::new());
         let mut ppm = format!("P6 {} {} 255\n", cv.w, cv.h).into_bytes();
@@ -635,7 +661,7 @@ mod tests {
     }
 
     fn toast(id: u32, body: &str) -> Toast {
-        Toast { id, app: "app".into(), summary: "hello".into(), body: body.into(), critical: false, born: Instant::now(), ttl: Duration::from_secs(9) }
+        Toast { id, app: "app".into(), summary: "hello".into(), body: body.into(), critical: false, actions: vec![], born: Instant::now(), ttl: Duration::from_secs(9) }
     }
 
     #[test]
@@ -657,11 +683,24 @@ mod tests {
     fn only_the_cross_is_clickable_and_it_finds_its_toast() {
         let (_, boxes) = render(&[toast(7, "one line"), toast(9, "x")], Instant::now(), None, &mut Fonts::new());
         assert_eq!(boxes.len(), 2);
-        let (_, (x, y, w, h)) = boxes[1];
-        assert_eq!(hit(&boxes, x + w / 2.0, y + h / 2.0), Some(9));
-        assert_eq!(hit(&boxes, 10.0, 10.0), None, "the rest of the toast lets clicks through");
-        let (_, (x0, y0, ..)) = boxes[0];
-        assert_eq!(hit(&boxes, x0 + 1.0, y0 + 1.0), Some(7));
+        let (_, (x, y, w, h), _) = boxes[1];
+        assert_eq!(hit(&boxes, x + w / 2.0, y + h / 2.0).map(|s| s.0), Some(9));
+        assert!(hit(&boxes, 10.0, 10.0).is_none(), "the rest of the toast lets clicks through");
+        let (_, (x0, y0, ..), _) = boxes[0];
+        assert_eq!(hit(&boxes, x0 + 1.0, y0 + 1.0).map(|s| s.0), Some(7));
+    }
+
+    #[test]
+    fn actions_are_buttons_and_the_default_one_is_the_toast_itself() {
+        let mut t = toast(3, "x");
+        t.actions = vec![("default".into(), "Open".into()), ("reply".into(), "Reply".into())];
+        let (_, spots) = render(&[t], Instant::now(), None, &mut Fonts::new());
+        let action = |x, y| hit(&spots, x, y).and_then(|s| s.2.clone());
+        let button = spots[1].1;
+        assert_eq!(action(button.0 + 2.0, button.1 + 2.0).as_deref(), Some("reply"));
+        assert_eq!(action(10.0, 10.0).as_deref(), Some("default"));
+        let close = spots[0].1;
+        assert_eq!(action(close.0 + 2.0, close.1 + 2.0), None, "the cross only dismisses");
     }
 
     #[test]

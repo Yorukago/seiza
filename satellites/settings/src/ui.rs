@@ -66,7 +66,7 @@ fn warmth(kelvin: &str) -> f32 {
 fn shown(id: &str, val: &str) -> String {
     if id == "night/temp" {
         return match warmth(val) {
-            w if w == 0.0 => "off".into(),
+            0.0 => "off".into(),
             w => format!("{w}%"),
         };
     }
@@ -95,6 +95,7 @@ pub fn pages() -> Vec<Page> {
                 tog("look/contrast_guard", "keep text readable", "swaps in cream text if a picture is too dim", "1"),
             ]),
             card("type and clock", vec![
+                row("look/apps", "apps theme", "dark or light for other programs; some need reopening", Ctl::Choice(&["auto", "dark", "light"]), "auto"),
                 row("look/clock", "clock", "24 hours or 12", Ctl::Choice(&["24", "12"]), "24"),
                 row("look/font", "font", "for every part of seiza; applies when this closes", Ctl::Path, "Maple Mono NF"),
             ]),
@@ -193,6 +194,7 @@ pub fn pages() -> Vec<Page> {
             ]),
             card("second screen", vec![
                 row("screen/side", "it sits on the", "which side of the main screen the other monitor is on", Ctl::Choice(&["left", "right"]), "right"),
+                row("screen/refresh", "refresh rate", "max runs each monitor as fast as it can", Ctl::Choice(&["preferred", "max"]), "preferred"),
             ]),
             card("screen corners", vec![
                 row("frame/screen", "screen corners", "round the display itself, 0 is off", Ctl::Slider(0.0, 48.0, 1.0), "22"),
@@ -703,7 +705,7 @@ impl Ui {
             "keyboard" => Ok(()), // the layout list is checked and saved on Enter, see commit_layout
             "ysh" => {
                 let rc = ysh_rc();
-                std::fs::write(&rc, with_voice(&std::fs::read_to_string(&rc).unwrap_or_default(), &val))
+                config::read_to_edit(&rc).and_then(|text| std::fs::write(&rc, with_voice(&text, &val)))
             }
             _ => {
                 // the compositor reads these from seiza.kdl only, so there has to be one

@@ -74,7 +74,7 @@ cd seiza
 This installs `seiza-git` with its dependencies, the HueHaven palettes and the
 optional programs listed further down. For the package without the optional
 programs, run `makepkg -si` in `packaging/arch`. To update, run `./install.sh` again. Log out and pick **Seiza** on
-the login screen, or run `seiza` from a text console. `seiza doctor` lists
+the login screen, or run `seiza` from a text console. The first start shows the few keys you need, and offers to fix any missing basics (terminal, sound, Wi-Fi, Bluetooth). `seiza doctor` lists
 anything still missing. It is not on the AUR yet.
 
 The rest of this section is for building from source by hand.
@@ -103,8 +103,10 @@ compiler, `make`, `pkg-config`, `wayland-scanner` and a Rust toolchain.
 |---|---|
 | `wireplumber` | volume in the bar, panel, OSD and media keys |
 | `playerctl` | media card and media keys |
+| `libpulse` (`pactl`) | optional: the bar hears of volume changes instead of polling for them |
 | `networkmanager`, `bluez-utils` | Wi-Fi and Bluetooth in the bar and panel |
 | `brightnessctl` | brightness slider and keys |
+| `udiskie` | mounting USB sticks by itself |
 | `upower` | battery time estimate |
 | `curl` | weather, calendar feeds, wonder covers |
 | `grim`, `slurp` | screenshots and the color picker |
@@ -181,6 +183,7 @@ licenses.
 | `Super+l` | launcher (`Tab` switches between list and stars) |
 | `Super+q` / `Super+m` / `Super+t` | close / maximize window, tile the star |
 | `Super+Tab` | window switcher |
+| `Super+Shift+n` | scrolling columns in this star; `Super+Ctrl+h`/`l`, a three-finger swipe or `Super+Shift`+wheel moves along them |
 | `Super+n`, `Super+1`...`9` | new star, fly to a star |
 | `Super+o` | overview |
 | `Super+s` / `Super+d` | settings / side panel |

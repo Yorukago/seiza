@@ -1,4 +1,30 @@
 //! Readings of how the machine is doing, for the bar and the widgets.
+use std::{io::{BufRead, BufReader}, os::unix::process::CommandExt, process::{Command, Stdio}, sync::atomic::{AtomicBool, Ordering::Relaxed}, thread, time::Duration};
+
+/// Runs `cmd` for as long as we live and hands on each line it prints; `live` is set while it runs. It is told to
+/// stop when we die, even if killed. Missing or dead, it is tried again in 30 s and the caller polls meanwhile.
+pub fn follow(mut cmd: Command, live: &'static AtomicBool, mut on_line: impl FnMut(&str) + Send + 'static) {
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    // SAFETY: prctl is async-signal-safe.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+            Ok(())
+        })
+    };
+    thread::spawn(move || loop { // the death signal follows the spawning thread: this one lives as long as the child
+        if let Ok(mut child) = cmd.spawn() {
+            live.store(true, Relaxed);
+            if let Some(out) = child.stdout.take() {
+                BufReader::new(out).lines().map_while(Result::ok).for_each(|l| on_line(&l));
+            }
+            live.store(false, Relaxed);
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        thread::sleep(Duration::from_secs(30));
+    });
+}
 
 /// (total, idle) CPU time counters; two readings give the load in between.
 pub fn read_cpu_counters() -> Option<(u64, u64)> {

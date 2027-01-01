@@ -99,9 +99,14 @@ pub fn when_text(e: &Event) -> String {
     String::from_utf8_lossy(&buf[..n]).to_lowercase()
 }
 
+/// Only a leading `~/` means the home folder: an address like `https://host/~ana/cal.ics` keeps its `~`.
+fn from_home(src: &str, home: &str) -> String {
+    src.strip_prefix("~/").map_or_else(|| src.to_string(), |rest| format!("{home}/{rest}"))
+}
+
 /// The calendar file: a path, or an http(s) address that is fetched with curl.
 pub fn read_calendar(src: &str) -> Option<String> {
-    let src = src.trim().replace('~', &std::env::var("HOME").unwrap_or_default());
+    let src = from_home(src.trim(), &std::env::var("HOME").unwrap_or_default());
     if src.starts_with("http://") || src.starts_with("https://") {
         let out = Command::new("curl").args(["-sfL", "-m", "20", &src]).output().ok()?;
         return out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned());
@@ -134,6 +139,12 @@ pub fn fetch_updates() -> Option<Updates> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_leading_tilde_is_the_home_folder() {
+        assert_eq!(from_home("~/cal.ics", "/home/a"), "/home/a/cal.ics");
+        assert_eq!(from_home("https://h/~ana/cal.ics", "/home/a"), "https://h/~ana/cal.ics");
+    }
 
     #[test]
     fn weather_lines_parse_and_errors_do_not() {
