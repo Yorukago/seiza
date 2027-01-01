@@ -9,7 +9,7 @@
 #   make install-session   list Seiza as a session in SDDM/GDM (asks for sudo: it writes /usr/share/wayland-sessions)
 #   seiza-update   (installed by make install) rebuild, install and restart the satellites from inside the session
 
-PKGS    := wlroots-0.20 libinput scenefx-0.5 wayland-server xkbcommon xcb xcb-icccm xcb-ewmh
+PKGS    := wlroots-0.20 libinput scenefx-0.5 pixman-1 wayland-server xkbcommon xcb xcb-icccm xcb-ewmh
 PKG_CONFIG ?= pkg-config
 CFLAGS  ?= -O2 -g -Wall
 # what the build cannot do without, kept apart so a packager's CFLAGS do not replace it

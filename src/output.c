@@ -178,21 +178,28 @@ struct tinywl_toplevel *output_fullscreen(const struct tinywl_output *o) {
 	return NULL;
 }
 
-/* A frame for a fullscreen window that asked to tear: flip without waiting for vblank. Where the hardware
- * refuses (or the frame also changes something a tearing flip cannot), it goes out as a normal one. */
-static void commit_tearing(struct wlr_output *wlr_output, struct wlr_scene_output *scene_output) {
+/* wlr_scene_output_commit() with two additions. The damage is trimmed to the output: it can reach past the edges,
+ * screen capture passes it on to the portal, and wlroots disconnects a client that hands negative coordinates back.
+ * With tear set, flip without waiting for vblank; where the hardware refuses (or the frame also changes something
+ * a tearing flip cannot), it goes out as a normal one. */
+static void commit_frame(struct wlr_output *wlr_output, struct wlr_scene_output *scene_output, bool tear) {
 	if (!wlr_scene_output_needs_frame(scene_output)) {
 		return;
 	}
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
 	if (wlr_scene_output_build_state(scene_output, &state, NULL)) {
-		state.tearing_page_flip = true;
-		state.tearing_page_flip = wlr_output_test_state(wlr_output, &state);
-		static int said = -1; /* once per change, not once per frame */
-		if (said != state.tearing_page_flip) {
-			said = state.tearing_page_flip;
-			wlr_log(WLR_DEBUG, "seiza: tearing on %s: %s", wlr_output->name, said ? "flipping" : "refused, normal flips");
+		if (state.committed & WLR_OUTPUT_STATE_DAMAGE) {
+			pixman_region32_intersect_rect(&state.damage, &state.damage, 0, 0, wlr_output->width, wlr_output->height);
+		}
+		if (tear) {
+			state.tearing_page_flip = true;
+			state.tearing_page_flip = wlr_output_test_state(wlr_output, &state);
+			static int said = -1; /* once per change, not once per frame */
+			if (said != state.tearing_page_flip) {
+				said = state.tearing_page_flip;
+				wlr_log(WLR_DEBUG, "seiza: tearing on %s: %s", wlr_output->name, said ? "flipping" : "refused, normal flips");
+			}
 		}
 		wlr_output_commit_state(wlr_output, &state);
 	}
@@ -218,12 +225,9 @@ void output_frame(struct wl_listener *listener, void *data) {
 	set_chrome(output, !output->overview && !covered, !output->overview);
 
 	/* Render the scene if needed and commit the output */
-	if (fs && !output->overview && wlr_tearing_control_manager_v1_surface_hint_from_surface(output->server->tearing,
-			tl_surface(fs)) == WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC) {
-		commit_tearing(output->wlr_output, scene_output);
-	} else {
-		wlr_scene_output_commit(scene_output, NULL);
-	}
+	bool tear = fs != NULL && !output->overview && wlr_tearing_control_manager_v1_surface_hint_from_surface(
+		output->server->tearing, tl_surface(fs)) == WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC;
+	commit_frame(output->wlr_output, scene_output, tear);
 	if (output->anim.on || opening) {
 		wlr_output_schedule_frame(output->wlr_output); /* the glide is not done: another frame */
 	}
