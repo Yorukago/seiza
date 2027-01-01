@@ -12,6 +12,7 @@ use std::{
 };
 
 mod paper;
+mod sound;
 
 use paper::{Backdrop, Paper};
 use seiza_common::{
@@ -437,6 +438,7 @@ struct Starfield {
     hour: Option<f32>, // a fixed time of day to draw, from `daylight`; None follows the clock
     star_light: f32,
     weather: Arc<AtomicU8>,
+    sound: Option<Arc<AtomicU8>>, // what to play; only the main screen's sky makes noise
     season: Option<seiza_common::Season>,
     moon: bool,
     nebula_gain: f32, // SEIZA_STARFIELD_NEBULA or `nebula=` in ~/.config/seiza/sky: default 0.4; 1 = full colour, 0 = black sky
@@ -1079,6 +1081,7 @@ fn main() {
         hour: fixed_hour(&seiza_common::config::get("sky", "daylight").unwrap_or_default()),
         star_light: 1.0,
         weather: watch_weather(),
+        sound: on.is_none().then(sound::start),
         season: seiza_common::season().map(|s| s.0),
         moon: seiza_common::config::flag("sky", "moon", true),
         nebula_gain: std::env::var("SEIZA_STARFIELD_NEBULA").ok().or_else(|| seiza_common::config::get("sky", "nebula")).and_then(|v| v.parse().ok()).unwrap_or(0.4),
@@ -1143,6 +1146,13 @@ fn main() {
                 app.battery_read = Instant::now();
                 app.saving = seiza_common::sys::on_battery();
                 app.season = seiza_common::season().map(|s| s.0); // the date moves on, and settings change
+                if let Some(sound) = &app.sound {
+                    let hour = app.hour.unwrap_or_else(|| seiza_common::local_time(c"%H").parse().unwrap_or(0.0));
+                    let weather = app.weather();
+                    let wet = matches!(weather, Weather::Rain | Weather::Thunder);
+                    let clear_summer = weather == Weather::Clear && app.season == Some(Season::Summer);
+                    sound.store(sound::pick(wet, clear_summer, hour, app.saving), Ordering::Relaxed);
+                }
             }
             let started = Instant::now();
             let moving = |app: &Starfield| {

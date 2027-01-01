@@ -3016,6 +3016,7 @@ dependencies = [
 name = "seiza-starfield"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "seiza-common",
  "smithay-client-toolkit 0.21.1",
 ]

@@ -9,7 +9,7 @@ license=('MIT' 'OFL-1.1')
 depends=('wlroots0.20' 'scenefx' 'wayland' 'libinput' 'libxkbcommon' 'libxcb' 'xcb-util-wm' 'pam'
          'xorg-xwayland' 'fontconfig' 'ttf-jetbrains-mono-nerd' 'noto-fonts' 'kitty' 'libnotify'
          'wl-clipboard' 'grim' 'slurp' 'curl')
-makedepends=('git' 'cargo' 'wayland-protocols')
+makedepends=('git' 'cargo' 'wayland-protocols' 'python')
 optdepends=('wireplumber: volume keys and sliders'
             'playerctl: media card and keys'
             'networkmanager: wifi in the bar and panel'

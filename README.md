@@ -103,6 +103,7 @@ compiler, `make`, `pkg-config`, `wayland-scanner` and a Rust toolchain.
 |---|---|
 | `wireplumber` | volume in the bar, panel, OSD and media keys |
 | `playerctl` | media card and media keys |
+| `pipewire` (`pw-play`) | optional sky sounds |
 | `libpulse` (`pactl`) | optional: the bar hears of volume changes instead of polling for them |
 | `networkmanager`, `bluez-utils` | Wi-Fi and Bluetooth in the bar and panel |
 | `brightnessctl` | brightness slider and keys |

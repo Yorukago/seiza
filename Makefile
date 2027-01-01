@@ -121,6 +121,8 @@ endif
 	install -Dm755 scripts/seiza-clip-store $(BIN)/seiza-clip-store
 	install -Dm644 scripts/wallust/wallust.toml $(SHARE)/seiza/wallust/wallust.toml
 	install -Dm644 scripts/wallust/templates/seiza-palette $(SHARE)/seiza/wallust/templates/seiza-palette
+	install -d $(SHARE)/seiza/sounds
+	cd $(SHARE)/seiza/sounds && python3 -I $(CURDIR)/scripts/sounds/rain.py && python3 -I $(CURDIR)/scripts/sounds/crickets.py
 
 # The session entry names the installed binary by its full path, since a display manager's PATH may not have $(PREFIX)/bin.
 install-session:

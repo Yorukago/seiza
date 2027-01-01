@@ -1,5 +1,5 @@
 import array, math, random, wave
-R, N = 44100, 44100 * 15
+R, N = 44100, 44100 * 60
 random.seed(7)
 out = [0.0] * N
 low = slow = 0.0
@@ -8,7 +8,7 @@ for i in range(N):  # the hiss: noise with the harshest and the rumbliest parts 
     low += 0.22 * (n - low)
     slow += 0.02 * (low - slow)
     out[i] = (low - slow) * 0.55
-for _ in range(15 * 90):  # single drops: tiny decaying pings
+for _ in range(60 * 90):  # single drops: tiny decaying pings
     at, f, a = random.randrange(N - 600), random.uniform(1200, 5200), random.random() ** 3 * 0.35
     for k in range(600):
         out[at + k] += a * math.exp(-k / 90) * math.sin(2 * math.pi * f * k / R)
