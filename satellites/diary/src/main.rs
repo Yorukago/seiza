@@ -187,7 +187,15 @@ impl App {
     }
 
     fn write(&mut self, name: String, content: String) {
-        match fs::write(self.dir.join(&name), content) {
+        let path = self.dir.join(&name);
+        // a file that is there but did not load shows as empty: typing over it must not replace it
+        if let Err(e) = fs::read_to_string(&path)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            self.err = Some(format!("not overwriting {name}, it cannot be read: {e}"));
+            return;
+        }
+        match fs::write(path, content) {
             Ok(()) => self.err = None,
             Err(e) => self.err = Some(format!("could not save {name}: {e}")),
         }
@@ -459,6 +467,18 @@ mod tests {
             ]
         );
         assert!(styled("").is_empty());
+    }
+
+    #[test]
+    fn an_unreadable_entry_is_left_alone() {
+        let dir = std::env::temp_dir().join(format!("seiza-diary-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("d.txt"), b"caf\xe9").unwrap();
+        let mut app = App::new(dir.clone());
+        app.write("d.txt".into(), "new".into());
+        assert_eq!(fs::read(dir.join("d.txt")).unwrap(), b"caf\xe9");
+        assert!(app.err.is_some());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

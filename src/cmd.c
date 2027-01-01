@@ -7,7 +7,7 @@
 #include "cmd.h"
 #include "constellation.h"
 
-#define ARGS_MAX 4
+#define ARGS_MAX 19 /* enough words for the longest star name */
 
 /* Split `s` in place on whitespace. Returns the number of words (capped). */
 static int split_words(char *s, char *words[], int max) {
@@ -25,8 +25,7 @@ static int split_words(char *s, char *words[], int max) {
 		}
 	}
 	if (*s) { /* more words than max */
-		*s = '\0';
-		return max + 1;
+		*s = '\0'; /* the words that do not fit are dropped, never counted */
 	}
 	return n;
 }
@@ -202,6 +201,15 @@ int cmd_run(const struct cmd_ops *ops, void *ud, const char *line, char *out, si
 	}
 	if (IS("help")) { NEED(0); ops->help(ud); return reply(out, outn, 0, ""); }
 	if (IS("figure")) { NEED(1); return reply(out, outn, ops->set_figure(ud, w[2]), "no such figure"); }
+	if (IS("fullscreen")) { NEED(0); ops->toggle_fullscreen(ud); return reply(out, outn, 0, ""); }
+	if (IS("send-window")) {
+		NEED(1);
+		int n;
+		if (parse_int(w[2], &n) != 0) {
+			return reply(out, outn, -1, "send-window needs a star number");
+		}
+		return reply(out, outn, ops->send_window(ud, n), "no such star, or no window");
+	}
 	if (IS("maximize")) { NEED(0); ops->toggle_maximize(ud); return reply(out, outn, 0, ""); }
 	if (IS("night")) { NEED(1); return reply(out, outn, ops->night(ud, w[2]), "night takes on, off or auto"); }
 	if (IS("window-rects")) { NEED(0); ops->window_rects(ud); return reply(out, outn, 0, ""); }
@@ -209,6 +217,7 @@ int cmd_run(const struct cmd_ops *ops, void *ud, const char *line, char *out, si
 	if (IS("magnify")) { NEED(0); ops->magnify(ud); return reply(out, outn, 0, ""); }
 	if (IS("keymap-next")) { NEED(0); return reply(out, outn, ops->keymap_next(ud), "no keyboard"); }
 	if (IS("keymap")) { NEED(1); return reply(out, outn, ops->keymap(ud, w[2]), "unknown keyboard layout"); }
+	if (IS("strip")) { NEED(0); ops->toggle_strip(ud); return reply(out, outn, 0, ""); }
 	if (IS("tile")) { NEED(0); ops->toggle_tile(ud); return reply(out, outn, 0, ""); }
 	if (IS("close-window")) { NEED(0); ops->close_window(ud); return reply(out, outn, 0, ""); }
 	if (IS("move-window") || IS("resize-window") || IS("focus")) {

@@ -112,7 +112,7 @@ pub struct Ui {
     t14: Text,
 }
 
-const CARD_PAD: usize = 2;
+pub const CARD_PAD: usize = 2;
 
 /// `src` over `dst` with its top-left at (ox, oy); both are premultiplied ARGB.
 fn blit(dst: &mut Canvas, src: &Canvas, ox: i32, oy: i32) {
@@ -272,6 +272,14 @@ impl Ui {
         self.show_player();
     }
 
+    /// A second went by: what is playing is a second further on.
+    pub fn advance_media(&mut self) {
+        for m in self.players.iter_mut().filter(|m| m.playing) {
+            m.pos = if m.len > 0 { (m.pos + 1).min(m.len) } else { m.pos + 1 };
+        }
+        self.show_player();
+    }
+
     // shortcut: two instances of one player share a name, so they act as one; tell them apart if it ever matters.
     fn show_player(&mut self) {
         let by_pick = self.pick.as_ref().and_then(|n| self.players.iter().find(|m| m.player == *n));
@@ -326,7 +334,7 @@ impl Ui {
     }
 
     /// Cards shrink and grow with the camera's zoom, like the windows do.
-    fn scale(&self) -> f32 {
+    pub fn scale(&self) -> f32 {
         self.view.as_ref().map_or(1.0, |v| v.zoom)
     }
 
@@ -971,6 +979,17 @@ mod tests {
         assert!(parse_media("").is_empty());
         assert_eq!(parse_media(&line("Playing", "a"))[0].art, "/tmp/a b.png");
         assert_eq!(clock(83), "1:23");
+    }
+
+    #[test]
+    fn a_second_moves_only_what_is_playing() {
+        let mut ui = Ui::new(vec!["media".into()]);
+        ui.set_media(parse_media(&(line("Paused", "a") + &line("Playing", "b"))));
+        ui.advance_media();
+        assert_eq!((ui.players[0].pos, ui.players[1].pos, ui.media.as_ref().unwrap().pos), (83, 84, 84));
+        ui.players[1].pos = ui.players[1].len;
+        ui.advance_media();
+        assert_eq!(ui.players[1].pos, ui.players[1].len, "not past the end");
     }
 
     #[test]

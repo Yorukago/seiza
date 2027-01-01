@@ -308,10 +308,7 @@ impl Ui {
         }
         let content = &self.content.as_ref().unwrap().1;
         let (w, h) = (content.w, content.h);
-        let mut out = Canvas { w, h, px: vec![0; w * h] };
-        let a = 0.86 * e; // a flat premultiplied fill: a rounded-rect pass over the whole screen is far slower
-        let ch = |v: f32| (v * a * 255.0) as u32;
-        out.px.fill(((a * 255.0) as u32) << 24 | ch(p.sky[0]) << 16 | ch(p.sky[1]) << 8 | ch(p.sky[2]));
+        let mut out = Canvas::filled(w, h, rgba(p.sky, 0.86 * e));
         match self.style {
             Style::List => {
                 let (px, py, pw, ph) = self.panel();

@@ -31,6 +31,7 @@ check wpctl         "volume: bar, panel, osd, media keys" wireplumber
 check playerctl     "media card, bar play button"        playerctl
 check nmcli         "wifi in the bar and panel"          networkmanager
 check bluetoothctl  "bluetooth in the bar and panel"     bluez-utils
+check udiskie       "USB sticks mounting by themselves"  udiskie
 check brightnessctl "brightness slider and keys"         brightnessctl
 check mpv           "the wonder music player"            mpv
 check yt-dlp        "music search and playback in wonder" yt-dlp

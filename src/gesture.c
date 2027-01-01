@@ -1,4 +1,5 @@
-/* SEIZA: touchpad gestures. Three fingers pan the sky, a pinch zooms (on empty sky, with Super held, or with
+/* SEIZA: touchpad gestures. Three fingers pan the sky (sideways in a strip star, they
+ * scroll the strip), a pinch zooms (on empty sky, with Super held, or with
  * three fingers or more), four fingers swipe to the next or previous star. Anything else goes to the app under
  * the pointer through pointer-gestures, so a browser still pinch-zooms. */
 #include "seiza.h"
@@ -10,9 +11,10 @@ static struct {
 	struct tinywl_server *server;
 	struct wl_listener l[8];
 	struct wlr_pointer_gestures_v1 *global;
-	int swipe;           /* 0 forwarded to the app, 3 pans, 4 changes star */
+	int swipe;           /* 0 forwarded to the app, 3 pans, 4 changes star, 5 scrolls a strip */
 	double travel;       /* the four-finger swipe so far, along x */
 	bool changed;        /* that swipe already changed star */
+	bool aimed;          /* a three-finger swipe has picked pan or strip */
 	bool zoom;           /* this pinch zooms the sky; else it is forwarded */
 	double last_scale;
 } g;
@@ -40,7 +42,7 @@ static void swipe_begin(struct wl_listener *l, void *data) {
 	idle_activity(server);
 	g.swipe = server->locked ? 0 : e->fingers == 3 ? 3 : e->fingers >= 4 ? 4 : 0;
 	g.travel = 0;
-	g.changed = false;
+	g.changed = g.aimed = false;
 	if (!g.swipe && !server->locked) {
 		forward_begin(server, e->time_msec, e->fingers, false);
 	}
@@ -49,6 +51,17 @@ static void swipe_begin(struct wl_listener *l, void *data) {
 static void swipe_update(struct wl_listener *l, void *data) {
 	struct tinywl_server *server = g.server;
 	struct wlr_pointer_swipe_update_event *e = data;
+	struct tinywl_output *o = active_output(server);
+	struct star *s = o && !o->overview && o->current_star && o->current_star->strip ? o->current_star : NULL;
+	if (g.swipe == 3 && !g.aimed) {
+		g.aimed = true;
+		if (s && fabs(e->dx) > fabs(e->dy)) {
+			g.swipe = 5;
+		}
+	}
+	if (g.swipe == 5 && !(s && strip_swipe(server, s, e->dx * GESTURE_PAN / o->cam.zoom))) {
+		g.swipe = 3;
+	}
 	if (g.swipe == 3) {
 		pan_camera(active_output(server), -e->dx * GESTURE_PAN, -e->dy * GESTURE_PAN); /* the sky follows the fingers */
 	} else if (g.swipe == 4) {
@@ -57,7 +70,7 @@ static void swipe_update(struct wl_listener *l, void *data) {
 			g.changed = true;
 			star_step(server, g.travel < 0 ? 1 : -1); /* fingers to the left reveal the next star */
 		}
-	} else if (!server->locked) {
+	} else if (!g.swipe && !server->locked) {
 		wlr_pointer_gestures_v1_send_swipe_update(g.global, server->seat, e->time_msec, e->dx, e->dy);
 	}
 }
@@ -67,6 +80,10 @@ static void swipe_end(struct wl_listener *l, void *data) {
 	struct wlr_pointer_swipe_end_event *e = data;
 	if (!g.swipe && !server->locked) {
 		wlr_pointer_gestures_v1_send_swipe_end(g.global, server->seat, e->time_msec, e->cancelled);
+	}
+	struct tinywl_output *o = active_output(server);
+	if (g.swipe == 5 && o && o->current_star) {
+		strip_release(server, o->current_star);
 	}
 	g.swipe = 0;
 }

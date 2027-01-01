@@ -140,10 +140,7 @@ impl Ui {
             self.content = Some((key, cv));
         }
         let content = &self.content.as_ref().unwrap().1;
-        let mut out = Canvas { w: content.w, h: content.h, px: vec![0; content.w * content.h] };
-        let a = 0.86 * e;
-        let ch = |v: f32| (v * a * 255.0) as u32;
-        out.px.fill(((a * 255.0) as u32) << 24 | ch(p.sky[0]) << 16 | ch(p.sky[1]) << 8 | ch(p.sky[2]));
+        let mut out = Canvas::filled(content.w, content.h, rgba(p.sky, 0.86 * e));
         let (px, py, pw, ph) = self.panel();
         composite(&mut out, content, (px + pw / 2.0, py + ph / 2.0), 0.9 + 0.1 * e, 0.0, e, Some((px - 60.0, py - 60.0, pw + 120.0, ph + 120.0)));
         out

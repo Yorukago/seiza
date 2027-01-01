@@ -141,6 +141,11 @@ void begin_interactive(struct tinywl_toplevel *toplevel,
 	 * compositor stops propagating pointer events to clients and instead
 	 * consumes them itself, to move or resize windows. */
 	struct tinywl_server *server = toplevel->server;
+	struct wlr_surface *surface = tl_surface(toplevel);
+	/* only a shown window can be dragged: unmap is what ends a grab, so one that never mapped would leave it dangling */
+	if (!surface || !surface->mapped || !toplevel->home) {
+		return;
+	}
 
 	if (toplevel->mode) { /* leave maximized in place; a move also gets the old size back */
 		toplevel->mode = 0;

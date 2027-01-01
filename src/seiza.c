@@ -332,6 +332,21 @@ static double drop_amount(struct tinywl_toplevel *tl) {
 	return tl->hidden ? e : 1 - e;
 }
 
+#define STRIP_SECS 0.3
+
+/* How far a strip column still is from its place, in world units. */
+double slide_left(struct tinywl_toplevel *tl) {
+	if (tl->slide_t0 == 0) {
+		return 0;
+	}
+	double left = 1 - (mono_s() - tl->slide_t0) / STRIP_SECS;
+	if (left <= 0) {
+		tl->slide_t0 = 0;
+		return 0;
+	}
+	return tl->slide_dx * left * left * left; /* ease out: quick to answer, soft to land */
+}
+
 static void scale_buffer(struct wlr_scene_buffer *sb, int sx, int sy, void *data) {
 	struct scale_arg *arg = data;
 	double z = arg->z;
@@ -418,7 +433,11 @@ void layout_toplevel(struct tinywl_toplevel *tl) {
 	float alpha = open_alpha(tl);
 	tl->faded = 1.0f - alpha;
 	double drop = drop_amount(tl); /* before the check: this is what ends a slide */
-	if (!tl->home || (tl->hidden && !tl->drop_t0)) { /* no output at all, or put away: nothing to draw */
+	double slide = slide_left(tl);
+	bool column = tl->star && tl->star->strip && !tl->mode && !tl_scratch(tl);
+	double drag = column ? tl->star->strip_drag : 0;
+	/* an off-strip column is still drawn while it is sliding or being swiped */
+	if (!tl->home || (tl->offstrip && !tl->slide_t0 && !drag) || (tl->hidden && !tl->drop_t0)) { /* no output at all, or put away: nothing to draw */
 		tl->shot = (struct wlr_box){0};
 		wlr_scene_node_set_enabled(&tl->scene_tree->node, false);
 		return;
@@ -432,7 +451,7 @@ void layout_toplevel(struct tinywl_toplevel *tl) {
 	struct wlr_surface *surface = tl_surface(tl);
 	bool shown = surface && surface->mapped && !tl->home->overview;
 	struct wlr_box geo = tl_geometry(tl); /* the smaller window keeps its centre */
-	int px = offx + lround(tl->wx * z + (z - pz) * geo.width / 2), py = offy + lround(tl->wy * z + (z - pz) * geo.height / 2);
+	int px = offx + lround((tl->wx + (column ? tl->strip_off : 0) + drag + slide) * z + (z - pz) * geo.width / 2), py = offy + lround(tl->wy * z + (z - pz) * geo.height / 2);
 	py -= lround(drop * (py - ob.y + geo.height * pz + BORDER_W + GLOW_REACH));
 	/* Where the window's geometry is in the layout, and how much of it is on its home output. */
 	struct cbox win = {px, py, lround(geo.width * pz), lround(geo.height * pz)}, home_box = {ob.x, ob.y, ob.width, ob.height}, vis;
@@ -643,6 +662,9 @@ void focus_toplevel(struct tinywl_toplevel *toplevel) {
 		update_border(tl);
 	}
 	ftl_sync_all(server);
+	if (toplevel->star && toplevel->star->strip) {
+		tile_star(server, toplevel->star); /* scroll it into view */
+	}
 }
 
 void keyboard_handle_modifiers(
@@ -661,6 +683,7 @@ void keyboard_handle_modifiers(
 	/* Send modifiers to the client. */
 	wlr_seat_keyboard_notify_modifiers(keyboard->server->seat,
 		&keyboard->wlr_keyboard->modifiers);
+	publish_state(keyboard->server); /* the layout may be the thing that changed; repeats are dropped */
 }
 
 /* Sends stderr (ours and every program we spawn) to <state dir>/seiza/seiza.log, keeping the
@@ -762,7 +785,7 @@ int main(int argc, char *argv[]) {
 		return ipc_client(argc, argv);
 	}
 	log_to_file();
-	wlr_log_init(WLR_DEBUG, NULL);
+	wlr_log_init(WLR_INFO, NULL); /* DEBUG logs two lines for every refused tearing flip: hundreds of MB while gaming */
 	char *startup_cmd = NULL;
 
 	int c;
@@ -885,7 +908,10 @@ int main(int argc, char *argv[]) {
 	/* Start in star 0: its territory is centered so the default camera
 	 * (0,0) already looks at it on a 1920x1080 screen. */
 	persist_startup(&server);
-	if (system("timeout 2 seiza-conf init")) { /* the starter seiza.kdl; without it everything still works */
+	/* the starter seiza.kdl; without it everything still works. Status 3: it was just created, a first start */
+	int init = system("timeout 2 seiza-conf init");
+	bool first_start = WIFEXITED(init) && WEXITSTATUS(init) == 3;
+	if (init && !first_start) {
 		wlr_log(WLR_INFO, "seiza: could not write a starter seiza.kdl");
 	}
 	keyboard_cfg_load(&server);
@@ -1059,6 +1085,9 @@ int main(int argc, char *argv[]) {
 	wl_event_loop_add_signal(wl_display_get_event_loop(server.wl_display), SIGCHLD, reap_children, NULL);
 	ipc_serve(wl_display_get_event_loop(server.wl_display), &seiza_ops, &server);
 	autostart(&server);
+	if (first_start && server.session) { /* a real login, not a nested or headless run */
+		op_spawn(&server, "seiza-help --welcome");
+	}
 	watch_config(&server);
 	wl_display_run(server.wl_display);
 	ipc_close();

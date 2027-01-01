@@ -17,7 +17,7 @@ use paper::{Backdrop, Paper};
 use seiza_common::{
     palette::{hex, palette},
     art,
-    draw::{load_font, Canvas, Text},
+    draw::{shared_font, Canvas, Text},
 };
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, FrameCallbackData},
@@ -46,14 +46,22 @@ use smithay_client_toolkit::{
 };
 
 const FRAME: Duration = Duration::from_millis(33);
+const STILL: Duration = Duration::from_millis(66); // a still camera: twinkling reads the same at half the rate
 const CALM: Duration = Duration::from_millis(500); // the wait between looks when a still backdrop has nothing to draw
 
-const SAVING: Duration = Duration::from_millis(100); // on battery, a sky that is only twinkling
+const GLIDING: Duration = Duration::from_millis(16); // a moving camera, beside windows that move at the screen's rate
 const BATTERY_CHECK: Duration = Duration::from_secs(5);
 
-/// The wait before the next frame. A moving camera and the overview stay smooth even on battery.
-fn frame_delay(calm: bool, saving: bool, busy: bool) -> Duration {
-    if calm { CALM } else if saving && !busy { SAVING } else { FRAME }
+/// The wait before the next frame. On battery the sky is a picture: it keeps looking at FRAME, so a move starts at once
+/// and goes at that rate, and draws only when something changed.
+fn frame_delay(calm: bool, saving: bool, moving: bool) -> Duration {
+    if saving { FRAME } else if calm { CALM } else if moving { GLIDING } else { FRAME }
+}
+
+/// Whether this wake-up should leave the last frame up. The timer keeps its pace, so a move is seen at once;
+/// only the drawing is skipped. Battery and calm waits are already longer than this.
+fn skip(calm: bool, saving: bool, busy: bool, since_draw: Duration) -> bool {
+    !calm && !saving && !busy && since_draw + FRAME / 2 < STILL
 }
 
 /// What we need from the compositor's state line.
@@ -327,6 +335,53 @@ fn add(px: &mut u32, c: [f32; 3], a: f32) {
     *px = 0xFF00_0000 | (r.min(255.0) as u32) << 16 | (g.min(255.0) as u32) << 8 | b.min(255.0) as u32;
 }
 
+/// A soft round glow's falloff, 0..=255 per pixel, worked out once per size: the big star halos cover
+/// hundreds of thousands of pixels and only their strength changes between frames.
+struct Halo {
+    side: usize,
+    mask: Vec<u8>,
+}
+
+impl Halo {
+    fn new(radius: usize) -> Halo {
+        let reach = radius as f32 * 2.5;
+        let half = reach.ceil() as usize;
+        let side = half * 2 + 1;
+        let mask = (0..side * side)
+            .map(|i| {
+                let d = ((i % side) as f32 - half as f32).hypot((i / side) as f32 - half as f32);
+                ((1.0 - d / reach).max(0.0).powi(2) * 255.0) as u8
+            })
+            .collect();
+        Halo { side, mask }
+    }
+
+    /// Add the glow in colour `c` at strength `a`, centred on (x, y).
+    #[allow(clippy::too_many_arguments)] // a pixel routine, like `glow`
+    fn add(&self, frame: &mut [u32], w: usize, h: usize, x: f32, y: f32, c: [f32; 3], a: f32) {
+        let lut: [[u8; 4]; 256] = std::array::from_fn(|m| {
+            let v = |i: usize| (c[i] * a * m as f32) as u8;
+            [v(2), v(1), v(0), 0]
+        });
+        let half = (self.side / 2) as i64;
+        let (left, top) = (x.floor() as i64 - half, y.floor() as i64 - half);
+        let (x0, x1) = (left.clamp(0, w as i64) as usize, (left + self.side as i64).clamp(0, w as i64) as usize);
+        let (y0, y1) = (top.clamp(0, h as i64) as usize, (top + self.side as i64).clamp(0, h as i64) as usize);
+        if x0 >= x1 {
+            return;
+        }
+        for py in y0..y1 {
+            let at = (py as i64 - top) as usize * self.side + (x0 as i64 - left) as usize;
+            for (px, &m) in frame[py * w + x0..py * w + x1].iter_mut().zip(&self.mask[at..at + x1 - x0]) {
+                if m > 0 {
+                    let (old, add) = (px.to_le_bytes(), lut[m as usize]);
+                    *px = 0xFF00_0000 | u32::from_le_bytes(std::array::from_fn(|i| old[i].saturating_add(add[i])));
+                }
+            }
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)] // a pixel routine: position, size, colour and look
 fn glow(frame: &mut [u32], w: usize, h: usize, x: f32, y: f32, r: f32, c: [f32; 3], a: f32, rays: bool) {
     let reach = if rays { r * 5.0 } else { r * 2.5 };
@@ -391,11 +446,15 @@ struct Starfield {
     bg_origin: (f32, f32), // the parallax offset the nebula was made for
     bg_size: (usize, usize),
     frame: Vec<u32>,
+    ground: Vec<u32>, // the nebula under the screen with daylight and season laid over it; remade when `ground_key` changes
+    ground_key: Option<[i64; 6]>,
+    halos: std::collections::HashMap<usize, Halo>, // by radius
+    drawn_at: Instant,
     backdrop: Backdrop, // `background` in ~/.config/seiza/sky: stars, or a notebook page of dots, grid or lines
     paper: Paper,
     spacing: f32,
     sky_gen: u32,                  // bumped when the compositor sends new stars
-    drawn: Option<[i64; 8]>,       // what the last frame of a still backdrop showed; the same again means nothing to draw
+    drawn: Option<[i64; 10]>,      // what the last still picture showed; the same again means nothing to draw
     calm: bool,                    // nothing is moving, so the timer can slow down
     saving: bool, // on battery
     battery_read: Instant,
@@ -465,6 +524,36 @@ impl Starfield {
         (0, 0)
     }
 
+    /// Keep `ground` showing the sky under the screen. The light and the season wash go with the screen,
+    /// not with the nebula, so they are laid on after the slide, and only again when something moved.
+    fn ground(&mut self, wcx: f64, wcy: f64) {
+        let (w, h) = (self.width as usize, self.height as usize);
+        let origin = self.bg_origin;
+        let size = self.bg_size;
+        let (dx, dy) = self.nebula(wcx, wcy);
+        let hour = self.hour.unwrap_or_else(|| {
+            let now = |f| seiza_common::local_time(f).parse().unwrap_or(0.0f32);
+            now(c"%H") + now(c"%M") / 60.0
+        });
+        let light = daylight(hour);
+        self.star_light = light.stars;
+        let key = [dx as i64, dy as i64, w as i64, h as i64, hour.to_bits() as i64, self.season.map_or(-1, |s| s as i64)];
+        if self.ground_key == Some(key) && origin == self.bg_origin && size == self.bg_size {
+            return;
+        }
+        self.ground_key = Some(key);
+        self.ground.clear();
+        let bw = w + 2 * NEBULA_MARGIN;
+        for y in 0..h {
+            let at = (y as i32 + dy + NEBULA_MARGIN as i32) as usize * bw + (dx + NEBULA_MARGIN as i32) as usize;
+            self.ground.extend_from_slice(&self.bg[at..at + w]);
+        }
+        tint(&mut self.ground, w, h, light);
+        if let Some(season) = self.season {
+            seiza_common::draw::wash(&mut self.ground, w, season);
+        }
+    }
+
     fn stars(&mut self, wcx: f64, wcy: f64, t: f32) {
         let (w, h) = (self.width as usize, self.height as usize);
         for (li, &(depth, tile, per_tile, radius, bright)) in LAYERS.iter().enumerate() {
@@ -496,14 +585,18 @@ impl Starfield {
         let (w, h) = (self.width as usize, self.height as usize);
         let c = self.target;
         let z = c.zoom as f32;
+        let mut used = Vec::new();
         for st in &self.sky_stars {
             let (x, y) = ((st.x * c.zoom - c.x) as f32, (st.y * c.zoom - c.y) as f32);
             let busy = st.windows.min(6) as f32;
             let halo = (110.0 + busy * 20.0) * z.sqrt();
             let pulse = if st.current { 0.85 + 0.15 * (t * 1.6).sin() } else { 1.0 };
-            glow(&mut self.frame, w, h, x, y, halo, st.rgb, (0.55 + busy * 0.06) * pulse, false);
+            let radius = halo.round() as usize;
+            used.push(radius);
+            self.halos.entry(radius).or_insert_with(|| Halo::new(radius)).add(&mut self.frame, w, h, x, y, st.rgb, (0.55 + busy * 0.06) * pulse);
             glow(&mut self.frame, w, h, x, y, (5.0 + busy) * z.sqrt().max(0.6), [1.0, 1.0, 1.0], pulse, true);
         }
+        self.halos.retain(|r, _| used.contains(r)); // a zoom makes a new size each frame: keep only this frame's
     }
 
     /// The constellation view: star names, and the art when the stars form a figure.
@@ -564,16 +657,16 @@ impl Starfield {
         let (cx, cy, r) = (w as f32 * 0.18, h as f32 * 0.18, h as f32 * 0.035);
         let lit = (1.0 - (std::f64::consts::TAU * phase).cos() as f32) / 2.0;
         glow(&mut self.frame, w, h, cx, cy, r * 1.6, [0.9, 0.9, 1.0], 0.25 * lit, false);
-        for py in (cy - r) as usize..=((cy + r) as usize).min(h.saturating_sub(1)) {
-            for px in (cx - r) as usize..=((cx + r) as usize).min(w.saturating_sub(1)) {
+        for py in (cy - r - 1.0).max(0.0) as usize..=((cy + r + 1.0) as usize).min(h.saturating_sub(1)) {
+            for px in (cx - r - 1.0).max(0.0) as usize..=((cx + r + 1.0) as usize).min(w.saturating_sub(1)) {
                 let (dx, dy) = ((px as f32 + 0.5 - cx) / r, (py as f32 + 0.5 - cy) / r);
-                let cover = ((1.0 - (dx * dx + dy * dy).sqrt()) * r).clamp(0.0, 1.0); // a soft rim
+                let cover = (0.5 + (1.0 - (dx * dx + dy * dy).sqrt()) * r / 1.6).clamp(0.0, 1.0); // a soft rim
                 if cover == 0.0 {
                     continue;
                 }
-                // four samples, so the shadow's edge is not jagged; the dark side keeps a little earthshine
-                let q = 0.25 / r;
-                let sun = [(-q, -q), (q, -q), (-q, q), (q, q)].iter().filter(|(ox, oy)| moon_lit(dx + ox, dy + oy, phase)).count() as f32 / 4.0;
+                // sixteen samples over two pixels, so the shadow's edge is soft too; the dark side keeps a little earthshine
+                let at = |i: i32| (i as f32 - 1.5) * 0.5 / r;
+                let sun = (0..16).filter(|i| moon_lit(dx + at(i % 4), dy + at(i / 4), phase)).count() as f32 / 16.0;
                 let c: [f32; 3] = std::array::from_fn(|i| [0.13, 0.13, 0.19][i] * (1.0 - sun) + [0.93, 0.91, 0.84][i] * sun);
                 let under = self.frame[py * w + px];
                 let mix = |shift: u32, v: f32| (((under >> shift) & 0xFF) as f32 * (1.0 - cover) + v * 255.0 * cover) as u32;
@@ -786,42 +879,33 @@ impl Starfield {
             return;
         }
         let (w, h) = (self.width as usize, self.height as usize);
-        if self.backdrop != Backdrop::Stars {
-            // A notebook page does not twinkle: draw only when the camera, the stars or the size changed.
-            let sig = [(self.cur.x * 8.0).round() as i64, (self.cur.y * 8.0).round() as i64, (self.cur.zoom * 10000.0).round() as i64, (self.target.x * 8.0).round() as i64, (self.target.y * 8.0).round() as i64, w as i64 * 100000 + h as i64, self.overview as i64, self.sky_gen as i64];
-            if self.drawn == Some(sig) && !self.overview && self.art_a < 0.002 && std::env::var_os("SEIZA_STARFIELD_DUMP").is_none() {
+        // A notebook page does not twinkle, and on battery neither does the sky: both are pictures, drawn again only
+        // when the camera, the stars, the size or (for the sky's light and moon) the minute changed.
+        if self.backdrop != Backdrop::Stars || self.saving {
+            let minute = if self.saving { seiza_common::local_time(c"%H%M").parse().unwrap_or(0) } else { 0 };
+            let sig = [(self.cur.x * 8.0).round() as i64, (self.cur.y * 8.0).round() as i64, (self.cur.zoom * 10000.0).round() as i64, (self.target.x * 8.0).round() as i64, (self.target.y * 8.0).round() as i64, w as i64 * 100000 + h as i64, self.overview as i64, self.sky_gen as i64, self.saving as i64, minute];
+            let want = if self.overview && self.art.is_some() { 1.0 } else { 0.0 };
+            let settled = (self.art_a - want).abs() < 0.002 && (self.saving || !self.overview);
+            if self.drawn == Some(sig) && settled && std::env::var_os("SEIZA_STARFIELD_DUMP").is_none() {
                 self.calm = true;
                 return;
             }
             self.drawn = Some(sig);
-            self.calm = false;
         }
+        self.calm = false;
+        self.drawn_at = now;
         let drawing = Instant::now();
         let (wcx, wcy) = ((self.cur.x + w as f64 / 2.0) / self.cur.zoom, (self.cur.y + h as f64 / 2.0) / self.cur.zoom); // the world point at this monitor's centre
         let still = self.backdrop != Backdrop::Stars;
         if still {
             paper::draw(&mut self.frame, w, h, self.cur.x as f32, self.cur.y as f32, self.cur.zoom as f32, self.spacing, self.backdrop, self.paper);
         } else {
-            let (dx, dy) = self.nebula(wcx, wcy);
+            self.ground(wcx, wcy);
             self.frame.clear();
-            let bw = w + 2 * NEBULA_MARGIN;
-            for y in 0..h {
-                let at = (y as i32 + dy + NEBULA_MARGIN as i32) as usize * bw + (dx + NEBULA_MARGIN as i32) as usize;
-                self.frame.extend_from_slice(&self.bg[at..at + w]);
-            }
+            self.frame.extend_from_slice(&self.ground);
         }
-        let t = self.start.elapsed().as_secs_f32();
+        let t = if self.saving { 0.0 } else { self.start.elapsed().as_secs_f32() }; // no twinkle on battery
         if !still {
-            let hour = self.hour.unwrap_or_else(|| {
-                let now = |f| seiza_common::local_time(f).parse().unwrap_or(0.0f32);
-                now(c"%H") + now(c"%M") / 60.0
-            });
-            let light = daylight(hour);
-            tint(&mut self.frame, w, h, light);
-            if let Some(season) = self.season {
-                seiza_common::draw::wash(&mut self.frame, w, season);
-            }
-            self.star_light = light.stars;
             if !self.saving && self.weather() == Weather::Cloudy {
                 self.clouds(t);
             }
@@ -985,7 +1069,7 @@ fn main() {
         art: None,
         art_key: Vec::new(),
         art_a: 0.0,
-        text: Text::new(load_font(), 17.0),
+        text: Text::new(shared_font(), 17.0),
         shooters: Vec::new(),
         next_shot: 1.0,
         rng: 0x5E12A,
@@ -1004,6 +1088,10 @@ fn main() {
         bg_origin: (0.0, 0.0),
         bg_size: (0, 0),
         frame: Vec::new(),
+        ground: Vec::new(),
+        ground_key: None,
+        halos: Default::default(),
+        drawn_at: Instant::now(),
         backdrop: Backdrop::parse(&seiza_common::config::get("sky", "background").unwrap_or_default()),
         paper: {
             let pal = palette();
@@ -1043,7 +1131,7 @@ fn main() {
                     app.art = art::find(&pos);
                     app.art_key = key;
                 }
-                if app.backdrop != Backdrop::Stars || app.saving {
+                if app.backdrop != Backdrop::Stars {
                     app.tick(&qh_rx); // draw at once; the slow timer would make a pan start late
                 }
             }
@@ -1057,11 +1145,19 @@ fn main() {
                 app.season = seiza_common::season().map(|s| s.0); // the date moves on, and settings change
             }
             let started = Instant::now();
+            let moving = |app: &Starfield| {
+                let (c, t) = (app.cur, app.target);
+                (c.x - t.x).abs() > 0.5 || (c.y - t.y).abs() > 0.5 || (c.zoom - t.zoom).abs() > 0.001
+            };
+            let camera = |app: &Starfield| app.overview || moving(app);
+            // meteors, rain and the season's snow, petals, leaves or fireflies stutter at the slow rate
+            let weather = !app.shooters.is_empty() || app.season.is_some() || matches!(app.weather(), Weather::Rain | Weather::Thunder | Weather::Snow);
+            if skip(app.calm, app.saving, camera(app) || weather, app.drawn_at.elapsed()) {
+                return TimeoutAction::ToDuration(FRAME);
+            }
             app.tick(&qh);
-            let (c, t) = (app.cur, app.target);
-            let moving = (c.x - t.x).abs() > 0.5 || (c.y - t.y).abs() > 0.5 || (c.zoom - t.zoom).abs() > 0.001;
             // the time spent drawing is part of the wait, not on top of it
-            TimeoutAction::ToDuration(frame_delay(app.calm, app.saving, moving || app.overview).saturating_sub(started.elapsed()))
+            TimeoutAction::ToDuration(frame_delay(app.calm, app.saving, moving(app)).saturating_sub(started.elapsed()))
         })
         .unwrap();
 
@@ -1121,10 +1217,33 @@ mod tests {
     }
 
     #[test]
-    fn slows_only_an_idle_sky_on_battery() {
+    fn a_still_sky_draws_every_other_wake() {
+        assert!(skip(false, false, false, FRAME));
+        assert!(!skip(false, false, false, FRAME * 2));
+        assert!(!skip(false, false, true, FRAME), "moving, overview, meteor or weather");
+        assert!(!skip(false, true, false, FRAME) && !skip(true, false, false, FRAME), "those waits are set elsewhere");
+    }
+
+    #[test]
+    fn a_cached_halo_looks_like_a_drawn_one() {
+        let (w, h) = (120, 90);
+        for (x, y) in [(60.0, 45.0), (3.0, 88.0), (-20.0, 10.0), (500.0, 10.0)] {
+            let mut want = vec![0xFF10_2030u32; w * h];
+            let mut got = want.clone();
+            glow(&mut want, w, h, x + 0.5, y + 0.5, 20.0, [1.0, 0.8, 0.4], 0.6, false);
+            Halo::new(20).add(&mut got, w, h, x, y, [1.0, 0.8, 0.4], 0.6);
+            let off = want.iter().zip(&got).flat_map(|(a, b)| a.to_le_bytes().into_iter().zip(b.to_le_bytes())).map(|(a, b)| a.abs_diff(b)).max();
+            assert!(off <= Some(2), "{off:?} at {x},{y}");
+        }
+    }
+
+    #[test]
+    fn the_wait_between_frames() {
         assert_eq!(frame_delay(false, false, false), FRAME);
-        assert_eq!(frame_delay(false, true, false), SAVING);
-        assert_eq!(frame_delay(false, true, true), FRAME);
-        assert_eq!(frame_delay(true, true, false), CALM);
+        assert_eq!(frame_delay(false, false, true), GLIDING);
+        assert_eq!(frame_delay(true, false, false), CALM);
+        for (calm, moving) in [(false, false), (false, true), (true, false)] {
+            assert_eq!(frame_delay(calm, true, moving), FRAME, "battery: no faster, and not late to start");
+        }
     }
 }

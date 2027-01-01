@@ -2,7 +2,7 @@
 //! and the notifications seiza-notify has shown. Opens from the top-right hot corner (`panel` in
 //! seiza.kdl) or Super+d; running it again closes it, `seiza-panel open` only opens. Esc, or the pointer
 //! leaving it, closes it. Right-click the Wi-Fi or Bluetooth tile for its list: networks (click a locked one and
-//! type the password in its row) or devices. `seiza-panel --dump out.ppm [month|wifi|bt]` draws one frame.
+//! type the password in its row) or devices. `seiza-panel --dump out.ppm [month|wifi|bt|audio]` draws one frame.
 //! shortcut: the toggles and sliders are read once on open and after each click (wpctl, nmcli, bluetoothctl,
 //! brightnessctl are run synchronously), so a change made elsewhere while it is open shows next time.
 use std::process::Command;
@@ -217,6 +217,44 @@ fn read_bt() -> Vec<Dev> {
 enum List {
     Wifi(Vec<Net>),
     Bt(Vec<Dev>),
+    Audio(Vec<Audio>),
+}
+
+/// A speaker, headset or microphone PipeWire knows.
+#[derive(Clone, PartialEq, Debug)]
+struct Audio {
+    id: u32,
+    name: String,
+    mic: bool,
+    default: bool,
+}
+
+/// The "Sinks" and "Sources" of the Audio part of `wpctl status`: lines like "│  *   53. Name  [vol: 0.75]".
+fn parse_audio(status: &str) -> Vec<Audio> {
+    let mut out = vec![];
+    let mut mic = None;
+    for line in status.lines().skip_while(|l| *l != "Audio").skip(1).take_while(|l| l.starts_with(' ')) {
+        let l = line.trim_start_matches([' ', '\u{2502}', '\u{251c}', '\u{2514}', '\u{2500}']);
+        if l.ends_with(':') {
+            mic = match l {
+                "Sinks:" => Some(false),
+                "Sources:" => Some(true),
+                _ => None,
+            };
+            continue;
+        }
+        let Some(mic) = mic else { continue };
+        let default = l.starts_with('*');
+        let Some((id, rest)) = l.trim_start_matches(['*', ' ']).split_once(". ") else { continue };
+        let Ok(id) = id.parse() else { continue };
+        let name = rest.split(" [vol:").next().unwrap_or(rest).trim().to_string();
+        out.push(Audio { id, name, mic, default });
+    }
+    out
+}
+
+fn read_audio() -> Vec<Audio> {
+    sh("wpctl", &["status"]).map(|s| parse_audio(&s)).unwrap_or_default()
 }
 
 /// Starts a command without waiting: joining a network or pairing takes seconds. `input` goes to its stdin, so a
@@ -456,6 +494,10 @@ impl State {
                     self.profile = Some(next);
                 }
             }
+            _ if TILES[i].0 == "audio" => {
+                let open = matches!(self.list, Some(List::Audio(_)));
+                (self.list, self.ask, self.status) = ((!open).then(|| List::Audio(read_audio())), None, "");
+            }
             _ if TILES[i].0 == "awake" => {
                 let _ = if self.awake { std::fs::remove_file(awake_path()) } else { std::fs::write(awake_path(), "") };
                 self.awake = awake_path().exists();
@@ -502,7 +544,7 @@ fn along(x: f32) -> f32 {
 
 /// (id, label). The first `SWITCHES` are switches; the rest run `ACTIONS` (same order), but for the last, "awake".
 const SWITCHES: usize = 4;
-const TILES: [(&str, &str); 14] = [("wifi", "Wi-Fi"), ("bt", "Bluetooth"), ("mic", "Mic"), ("quiet", "quiet"), ("shot", "screenshot"), ("rec", "record"), ("clip", "clipboard"), ("sky", "overview"), ("reload", "reload"), ("lock", "lock"), ("settings", "settings"), ("music", "music"), ("awake", "awake"), ("power", "power")];
+const TILES: [(&str, &str); 15] = [("wifi", "Wi-Fi"), ("bt", "Bluetooth"), ("mic", "Mic"), ("quiet", "quiet"), ("shot", "screenshot"), ("rec", "record"), ("clip", "clipboard"), ("sky", "overview"), ("reload", "reload"), ("lock", "lock"), ("settings", "settings"), ("music", "music"), ("awake", "awake"), ("power", "power"), ("audio", "sound")];
 const ACTIONS: [(&str, &[&str]); 8] = [
     ("seiza-shot", &["area"]),
     ("seiza-shot", &["record", "screen"]),
@@ -576,6 +618,10 @@ fn rows(st: &State, list: &List) -> Vec<Row> {
             .iter()
             .map(|d| Row { name: d.name.clone(), note: if d.connected { "connected" } else if d.paired { "paired" } else { "new" }, gold: d.connected, faint: !d.paired && !d.connected, signal: None })
             .collect(),
+        List::Audio(devs) => devs
+            .iter()
+            .map(|d| Row { name: d.name.clone(), note: match (d.default, d.mic) { (true, false) => "playing here", (true, true) => "listening", (false, false) => "speaker", (false, true) => "mic" }, gold: d.default, faint: false, signal: None })
+            .collect(),
     }
 }
 
@@ -587,10 +633,14 @@ fn draw_list(cv: &mut Canvas, (mid, small): (&mut Text, &mut Text), st: &State, 
     let (title, on, empty, off) = match list {
         List::Wifi(_) => ("wi-fi", st.wifi, "no networks found, try scan", "wi-fi is off"),
         List::Bt(_) => ("bluetooth", st.bt, "no devices yet, try scan", "bluetooth is off"),
+        List::Audio(_) => ("sound", true, "no sound devices found", ""),
     };
     mid.draw(cv, PAD, y + 14.0, title, dim);
     for (label, w, hit, right) in [("back", 54.0, Hit::Back, wf - PAD - 54.0), ("scan", 54.0, Hit::Scan, wf - PAD - 54.0 - 62.0)] {
         let r = (right, y - 2.0, w, 24.0);
+        if hit == Hit::Scan && matches!(list, List::Audio(_)) {
+            continue; // nothing to look for: PipeWire already lists what is plugged in
+        }
         kit::pill_button(cv, small, r, label, hover == Some(hit));
         hits.push((r, hit));
     }
@@ -749,6 +799,7 @@ fn render(st: &State, h: u32, hover: Option<Hit>, fonts: &mut Fonts) -> (Canvas,
                 "settings" => cv.icon_gear(cx, iy, 11.0, fg),
                 "music" => cv.icon_note(cx, iy, 11.0, fg),
                 "power" => cv.icon_bolt(cx, iy, 11.0, fg),
+                "audio" => cv.icon_speaker(cx - 3.0, iy, 11.0, 2.0, false, fg),
                 _ => cv.icon_cup(cx, iy, 11.0, fg),
             }
             let label = if st.edit && hid { "hidden" } else if id == "power" { st.profile.map_or(name, profile_name) } else { name };
@@ -908,6 +959,7 @@ impl Panel {
             self.st.list = match self.st.list {
                 Some(List::Wifi(_)) => Some(List::Wifi(read_nets())),
                 Some(List::Bt(_)) => Some(List::Bt(read_bt())),
+                Some(List::Audio(_)) => Some(List::Audio(read_audio())),
                 None => None,
             };
             self.dirty = true;
@@ -961,7 +1013,7 @@ impl Panel {
         let child = match self.st.list {
             Some(List::Wifi(_)) => start("nmcli", &["dev", "wifi", "list", "--rescan", "yes"], None),
             Some(List::Bt(_)) => start("bluetoothctl", &["--timeout", "8", "scan", "on"], None),
-            None => return,
+            Some(List::Audio(_)) | None => return,
         };
         self.work("looking around..", "", child);
     }
@@ -992,6 +1044,14 @@ impl Panel {
                     start("sh", &["-c", PAIR, "sh", &d.mac], None)
                 };
                 self.work(if d.connected { "disconnecting.." } else { "connecting.." }, "that did not work, scan and try again", child);
+            }
+            Some(List::Audio(devs)) => {
+                let Some(d) = devs.get(i) else { return };
+                sh("wpctl", &["set-default", &d.id.to_string()]); // quick, and the list is read right after
+                self.st.list = Some(List::Audio(read_audio()));
+                let new = State::read(); // the volume and mic shown are the new device's
+                (self.st.vol, self.st.muted, self.st.mic_on) = (new.vol, new.muted, new.mic_on);
+                self.dirty = true;
             }
             None => {}
         }
@@ -1224,6 +1284,7 @@ fn main() {
             list: match args.get(2).map(String::as_str) {
                 Some("wifi") => Some(List::Wifi(parse_wifi("*:Moon Cafe:81:WPA2\nno:Moon Cafe:60:WPA2\nno::50:WPA2\nno:Home 5G:72:WPA2\nno:Library\\: Guest:44:\nno:Neighbour:23:WPA2\n", "Home 5G:802-11-wireless\nMoon Cafe:802-11-wireless\nWired:802-3-ethernet\n"))),
                 Some("bt") => Some(List::Bt(parse_bt("Device AA:BB:CC:DD:EE:01 Headphones\nDevice AA:BB:CC:DD:EE:02 Keyboard\nDevice AA:BB:CC:DD:EE:03 Living room TV\n", "Device AA:BB:CC:DD:EE:01 Headphones\nDevice AA:BB:CC:DD:EE:02 Keyboard\n", "Device AA:BB:CC:DD:EE:01 Headphones\n"))),
+                Some("audio") => Some(List::Audio(parse_audio("Audio\n Sinks:\n  *   53. Headset Analog Stereo [vol: 0.75]\n      55. HD Audio Controller Analog Stereo [vol: 1.00]\n Sources:\n  *   54. Headset Mono [vol: 1.00]\n"))),
                 _ => None,
             },
             ask: None,
@@ -1297,6 +1358,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn audio_devices_are_read_from_wpctl() {
+        let out = "PipeWire\nAudio\n \u{251c}\u{2500} Devices:\n \u{2502}      43. Card [alsa]\n \u{251c}\u{2500} Sinks:\n \u{2502}  *   53. Headset Stereo   [vol: 0.75]\n \u{2502}      55. HDMI [vol: 1.00 MUTED]\n \u{251c}\u{2500} Sources:\n \u{2502}  *   54. Headset Mono [vol: 1.00]\n \u{2514}\u{2500} Streams:\n        85. vesktop\nVideo\n \u{251c}\u{2500} Sources:\n \u{2502}      90. Camera\n";
+        let got: Vec<_> = parse_audio(out).into_iter().map(|a| (a.id, a.name, a.mic, a.default)).collect();
+        assert_eq!(got, [(53, "Headset Stereo".into(), false, true), (55, "HDMI".into(), false, false), (54, "Headset Mono".into(), true, true)]);
+    }
+
+    #[test]
     fn notes_parse_newest_first_and_skip_junk() {
         let n = parse_notes("10\ta\tfirst\tbody\nnot a line\n20\tb\tsecond\t\n");
         assert_eq!(n.iter().map(|n| n.summary.as_str()).collect::<Vec<_>>(), ["second", "first"]);
@@ -1361,7 +1429,7 @@ mod tests {
         st.profile = Some("balanced");
         st.edit = true;
         assert_eq!(st.shown().len(), TILES.len());
-        assert_eq!(TILES.len() - SWITCHES - 2, ACTIONS.len()); // awake and power are not programs
+        assert_eq!(TILES.len() - SWITCHES - 3, ACTIONS.len()); // awake, power and sound are not programs
         assert_eq!([profile_name("power-saver"), profile_name("balanced"), profile_name("performance")], ["saver", "balanced", "perf"]);
     }
 

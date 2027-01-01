@@ -17,6 +17,7 @@ int persist_write(struct tinywl_server *server, const char *name, bool make_last
 		cs->y = s->cy;
 		cs->napps = s->napps;
 		cs->tiled = s->tiled;
+		cs->strip = s->strip;
 		/* (links are copied below) */
 		memcpy(cs->apps, s->apps, sizeof(cs->apps));
 	}
@@ -47,6 +48,7 @@ void persist_apply(struct tinywl_server *server, const struct constellation *c) 
 		struct star *s = star_create_at(server, c->stars[i].name, c->stars[i].x, c->stars[i].y);
 		s->napps = c->stars[i].napps;
 		s->tiled = c->stars[i].tiled;
+		s->strip = c->stars[i].strip;
 		memcpy(s->apps, c->stars[i].apps, sizeof(s->apps));
 	}
 	struct star *first = wl_container_of(server->stars.next, first, link);
@@ -105,6 +107,28 @@ static size_t json_str(char *buf, size_t n, size_t at, const char *s) {
 	return at + snprintf(buf + at, n - at, "\"");
 }
 
+/* The active keyboard layout by its configured name ("pt"), or nothing when there is only one to be in. */
+static void active_layout(struct tinywl_server *server, char *out, size_t n) {
+	out[0] = '\0';
+	if (wl_list_empty(&server->keyboards)) {
+		return;
+	}
+	struct tinywl_keyboard *k = wl_container_of(server->keyboards.next, k, link);
+	struct wlr_keyboard *kb = k->wlr_keyboard;
+	const char *list = server->kb_picked[0] ? server->kb_picked
+		: server->kb_layout[0] ? server->kb_layout : getenv("XKB_DEFAULT_LAYOUT");
+	if (!list || !kb->keymap || xkb_keymap_num_layouts(kb->keymap) < 2) {
+		return;
+	}
+	for (xkb_layout_index_t i = xkb_state_serialize_layout(kb->xkb_state, XKB_STATE_LAYOUT_EFFECTIVE); i && list; i--) {
+		list = strchr(list, ',');
+		list = list ? list + 1 : NULL;
+	}
+	if (list) {
+		snprintf(out, n, "%.*s", (int)strcspn(list, ","), list);
+	}
+}
+
 /* Tell subscribers (satellites) the state they draw from. Screen position of a
  * world point is  world * zoom - cam;  star boxes are centered on x,y. Call
  * whenever any of this may have changed: ipc_publish drops repeats. */
@@ -119,6 +143,10 @@ void publish_state(struct tinywl_server *server) {
 	}
 	size_t at = snprintf(buf, sizeof(buf), "{\"constellation\":");
 	at = json_str(buf, sizeof(buf), at, server->constellation_name);
+	char layout[16];
+	active_layout(server, layout, sizeof(layout));
+	at += snprintf(buf + at, sizeof(buf) - at, ",\"layout\":");
+	at = json_str(buf, sizeof(buf), at, layout);
 	at += snprintf(buf + at, sizeof(buf) - at, ",\"current\":");
 	at = json_str(buf, sizeof(buf), at, po && po->current_star ? po->current_star->name : "");
 	at += snprintf(buf + at, sizeof(buf) - at,

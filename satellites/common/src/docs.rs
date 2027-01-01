@@ -30,6 +30,7 @@ pub const COMMANDS: Cards = &[
         ("seiza focus DX DY", "focus the nearest window that way"),
         ("seiza maximize / close-window", "the focused window"),
         ("seiza tile", "tile or untile this star (remembered)"),
+        ("seiza strip", "scrolling columns in this star, or back (remembered)"),
         ("seiza switch", "the window switcher (Super+Tab)"),
         ("seiza cycle-window", "focus the next window"),
     ]),

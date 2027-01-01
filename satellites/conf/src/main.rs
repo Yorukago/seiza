@@ -45,14 +45,17 @@ fn main() {
     }
 }
 
+const FIRST_START: i32 = 3; // tells the compositor to show the welcome page
+
 fn init() {
     let path = config::path("seiza.kdl");
     let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
     // create_new fails when the file is there, even as a dangling link from someone's dotfiles
-    if let Ok(mut file) = std::fs::File::options().write(true).create_new(true).open(&path)
-        && let Err(e) = std::io::Write::write_all(&mut file, conf::template().as_bytes())
-    {
-        eprintln!("seiza-conf: could not write {}: {e}", path.display());
+    if let Ok(mut file) = std::fs::File::options().write(true).create_new(true).open(&path) {
+        match std::io::Write::write_all(&mut file, conf::template().as_bytes()) {
+            Ok(()) => std::process::exit(FIRST_START),
+            Err(e) => eprintln!("seiza-conf: could not write {}: {e}", path.display()),
+        }
     }
 }
 

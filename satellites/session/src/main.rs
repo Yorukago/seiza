@@ -6,7 +6,7 @@
 use std::process::Command;
 
 use seiza_common::{
-    draw::{load_font, Canvas, Rgba, Text},
+    draw::{shared_font, Canvas, Rgba, Text},
     kit,
     palette::{palette, rgba},
     STAR_COLORS,
@@ -219,10 +219,9 @@ impl Session {
         if self.content.is_none() {
             self.content = Some(self.window());
         }
-        let mut cv = Canvas { w, h, px: vec![0; w * h] };
-        cv.round_rect(0.0, 0.0, w as f32, h as f32, 0.0, rgba(palette().sky, 0.82 * e));
+        let mut cv = Canvas::filled(w, h, rgba(palette().sky, 0.82 * e));
         let oy = self.origin().1;
-        cv.over(&kit::appear(self.content.as_ref().expect("drawn above"), e, (oy as usize).saturating_sub(24)..(oy + WIN.1) as usize + 24), 0, 0);
+        kit::appear_onto(&mut cv, self.content.as_ref().expect("drawn above"), e, (oy as usize).saturating_sub(24)..(oy + WIN.1) as usize + 24);
         cv
     }
 
@@ -449,9 +448,9 @@ fn main() {
         menu: Menu::default(),
         hover: None,
         error: None,
-        text: Text::new(load_font(), 15.0),
-        title: Text::new(load_font(), 22.0),
-        small: Text::new(load_font(), 13.0),
+        text: Text::new(shared_font(), 15.0),
+        title: Text::new(shared_font(), 22.0),
+        small: Text::new(shared_font(), 13.0),
         anim: kit::Anim::default(),
         shown: 0.0,
         content: None,

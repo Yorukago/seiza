@@ -18,6 +18,9 @@ void op_overview(void *ud) {
 
 int op_new_star(void *ud) {
 	struct tinywl_server *server = ud;
+	if (wl_list_length(&server->stars) >= CONST_STARS_MAX) {
+		return -1; /* the file holds no more: a star past this would be gone on the next start */
+	}
 	struct star *s = star_create(server);
 	struct tinywl_output *o = active_output(server);
 	if (o) {
@@ -530,6 +533,9 @@ static bool has_ysh_rc(void) {
 void op_spawn(void *ud, const char *cmdline) {
 	struct tinywl_server *server = ud;
 	if (fork() == 0) {
+		sigset_t none; /* the event loop blocks SIGCHLD here, and a blocked signal survives exec */
+		sigemptyset(&none);
+		sigprocmask(SIG_SETMASK, &none, NULL);
 		const char *shell = server->keys.shell[0] ? server->keys.shell : has_ysh_rc() ? "ysh" : "/bin/sh";
 		execlp(shell, shell, "-c", cmdline, (void *)NULL);
 		execl("/bin/sh", "/bin/sh", "-c", cmdline, (void *)NULL);
@@ -602,8 +608,20 @@ static void op_toggle_tile(void *ud) {
 	struct tinywl_output *o = active_output(server);
 	struct star *s = o ? o->current_star : NULL;
 	if (s) {
+		s->strip = false;
 		s->tiled = star_tiled(s) ? -1 : 1;
 		tile_star(server, s);
+		persist_save(server);
+	}
+}
+
+static void op_toggle_strip(void *ud) {
+	struct tinywl_server *server = ud;
+	struct tinywl_output *o = active_output(server);
+	struct star *s = o ? o->current_star : NULL;
+	if (s) {
+		s->strip = !s->strip;
+		tile_star(server, s); /* leaving: back to tiled, or the windows stay where the strip had them */
 		persist_save(server);
 	}
 }
@@ -613,6 +631,45 @@ static void op_toggle_maximize(void *ud) {
 	if (tl) {
 		toplevel_set_mode(tl, tl->mode ? 0 : 1); /* also the way out of a fullscreen that has no key of its own */
 	}
+}
+
+static void op_toggle_fullscreen(void *ud) {
+	struct tinywl_toplevel *tl = focused_toplevel(ud);
+	if (tl) {
+		toplevel_set_mode(tl, tl->mode == 2 ? 0 : 2);
+	}
+}
+
+static int op_send_window(void *ud, int n) {
+	struct tinywl_server *server = ud;
+	struct tinywl_toplevel *tl = focused_toplevel(server), *other;
+	struct star *to = NULL, *s;
+	wl_list_for_each(s, &server->stars, link) {
+		if (--n == 0) {
+			to = s;
+			break;
+		}
+	}
+	if (!to || !tl || !tl->home || !tl->star || !tl_ready(tl) || tl_scratch(tl)) {
+		return -1;
+	}
+	struct star *from = tl->star;
+	if (to != from) {
+		toplevel_set_mode(tl, 0); /* a maximized window belongs to the star it fills */
+		int there = 0;
+		wl_list_for_each(other, &server->toplevels, link) {
+			there += other->star == to;
+		}
+		tl->star = to;
+		star_cascade(tl, there);
+		layout_toplevel(tl);
+		tile_star(server, from);
+		tile_star(server, to);
+		persist_save(server);
+	}
+	fly_to_star(tl->home, to);
+	focus_toplevel(tl);
+	return 0;
 }
 
 static void op_move_window(void *ud, int dx, int dy) {
@@ -648,9 +705,13 @@ static void op_focus_dir(void *ud, int dx, int dy) {
 	if (!cur) {
 		return;
 	}
+	if (dx && cur->star && cur->star->strip && (best = strip_neighbour(cur, dx))) {
+		focus_toplevel(best); /* hidden columns have no place to be measured from */
+		return;
+	}
 	double best_d = 1e18;
 	wl_list_for_each(tl, &server->toplevels, link) {
-		if (tl == cur || tl_scratch(tl)) {
+		if (tl == cur || tl_scratch(tl) || tl->offstrip) {
 			continue;
 		}
 		double ox = tl->wx - cur->wx, oy = tl->wy - cur->wy;
@@ -760,6 +821,10 @@ static int op_keymap(void *ud, const char *layout) {
 	wl_list_for_each(k, &server->keyboards, link) {
 		r |= keyboard_set_layout(k->wlr_keyboard, layout);
 	}
+	if (!r) {
+		snprintf(server->kb_picked, sizeof(server->kb_picked), "%s", layout);
+		publish_state(server);
+	}
 	return r ? -1 : 0;
 }
 
@@ -813,4 +878,5 @@ const struct cmd_ops seiza_ops = {
 	op_move_window, op_resize_window, op_close_window, op_goto_star, op_help, op_focus_dir,
 	op_toggle_maximize, op_set_figure, op_rename_star, op_add_star_at, op_move_star, op_debug_windows, op_debug_pointer, op_toggle_link,
 	op_switcher, op_focus_window, op_toggle_tile, op_night, op_keymap, op_keymap_next, op_focus_output, op_magnify, op_scratch, op_window_rects,
+	op_toggle_fullscreen, op_send_window, op_toggle_strip,
 };

@@ -178,21 +178,28 @@ struct tinywl_toplevel *output_fullscreen(const struct tinywl_output *o) {
 	return NULL;
 }
 
-/* A frame for a fullscreen window that asked to tear: flip without waiting for vblank. Where the hardware
- * refuses (or the frame also changes something a tearing flip cannot), it goes out as a normal one. */
-static void commit_tearing(struct wlr_output *wlr_output, struct wlr_scene_output *scene_output) {
+/* wlr_scene_output_commit() with two additions. The damage is trimmed to the output: it can reach past the edges,
+ * screen capture passes it on to the portal, and wlroots disconnects a client that hands negative coordinates back.
+ * With tear set, flip without waiting for vblank; where the hardware refuses (or the frame also changes something
+ * a tearing flip cannot), it goes out as a normal one. */
+static void commit_frame(struct wlr_output *wlr_output, struct wlr_scene_output *scene_output, bool tear) {
 	if (!wlr_scene_output_needs_frame(scene_output)) {
 		return;
 	}
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
 	if (wlr_scene_output_build_state(scene_output, &state, NULL)) {
-		state.tearing_page_flip = true;
-		state.tearing_page_flip = wlr_output_test_state(wlr_output, &state);
-		static int said = -1; /* once per change, not once per frame */
-		if (said != state.tearing_page_flip) {
-			said = state.tearing_page_flip;
-			wlr_log(WLR_DEBUG, "seiza: tearing on %s: %s", wlr_output->name, said ? "flipping" : "refused, normal flips");
+		if (state.committed & WLR_OUTPUT_STATE_DAMAGE) {
+			pixman_region32_intersect_rect(&state.damage, &state.damage, 0, 0, wlr_output->width, wlr_output->height);
+		}
+		if (tear) {
+			state.tearing_page_flip = true;
+			state.tearing_page_flip = wlr_output_test_state(wlr_output, &state);
+			static int said = -1; /* once per change, not once per frame */
+			if (said != state.tearing_page_flip) {
+				said = state.tearing_page_flip;
+				wlr_log(WLR_DEBUG, "seiza: tearing on %s: %s", wlr_output->name, said ? "flipping" : "refused, normal flips");
+			}
 		}
 		wlr_output_commit_state(wlr_output, &state);
 	}
@@ -218,12 +225,9 @@ void output_frame(struct wl_listener *listener, void *data) {
 	set_chrome(output, !output->overview && !covered, !output->overview);
 
 	/* Render the scene if needed and commit the output */
-	if (fs && !output->overview && wlr_tearing_control_manager_v1_surface_hint_from_surface(output->server->tearing,
-			tl_surface(fs)) == WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC) {
-		commit_tearing(output->wlr_output, scene_output);
-	} else {
-		wlr_scene_output_commit(scene_output, NULL);
-	}
+	bool tear = fs != NULL && !output->overview && wlr_tearing_control_manager_v1_surface_hint_from_surface(
+		output->server->tearing, tl_surface(fs)) == WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC;
+	commit_frame(output->wlr_output, scene_output, tear);
 	if (output->anim.on || opening) {
 		wlr_output_schedule_frame(output->wlr_output); /* the glide is not done: another frame */
 	}
@@ -288,19 +292,40 @@ void arrange_outputs(struct tinywl_server *server) {
 }
 
 float g_scale = 1.0f; /* screen { scale } in seiza.kdl */
+static bool g_refresh_max; /* screen { refresh max } */
+
+/* The preferred mode, or with `refresh max` the fastest one of the same size. */
+static struct wlr_output_mode *wanted_mode(struct wlr_output *wo) {
+	struct wlr_output_mode *best = wlr_output_preferred_mode(wo), *m;
+	if (best && g_refresh_max) {
+		wl_list_for_each(m, &wo->modes, link) {
+			if (m->width == best->width && m->height == best->height && m->refresh > best->refresh) {
+				best = m;
+			}
+		}
+	}
+	return best;
+}
 
 void screen_cfg_load(struct tinywl_server *server) {
 	char *kdl = cfg_kdl(server, "screen");
 	g_screen_left = kdl && strstr(kdl, "side=left");
+	bool was_max = g_refresh_max;
+	g_refresh_max = kdl && strstr(kdl, "refresh=max");
 	const char *s = kdl ? strstr(kdl, "scale=") : NULL;
 	float scale = s ? strtof(s + 6, NULL) : 1.0f;
 	g_scale = scale >= 1.0f && scale <= 3.0f ? scale : 1.0f; /* shortcut: one scale for every monitor, make it per output if a mixed desk needs it */
 	struct tinywl_output *o;
 	wl_list_for_each(o, &server->outputs, link) {
-		if (o->wlr_output->scale != g_scale) {
+		/* the mode is only touched when the setting changed, so a mode picked with wlr-randr survives a reload */
+		struct wlr_output_mode *mode = was_max != g_refresh_max ? wanted_mode(o->wlr_output) : NULL;
+		if (o->wlr_output->scale != g_scale || mode) {
 			struct wlr_output_state st;
 			wlr_output_state_init(&st);
 			wlr_output_state_set_scale(&st, g_scale);
+			if (mode) {
+				wlr_output_state_set_mode(&st, mode);
+			}
 			wlr_output_commit_state(o->wlr_output, &st);
 			wlr_output_state_finish(&st);
 		}
@@ -479,7 +504,7 @@ void server_new_output(struct wl_listener *listener, void *data) {
 	 * refresh rate), and each monitor supports only a specific set of modes. We
 	 * just pick the monitor's preferred mode, a more sophisticated compositor
 	 * would let the user configure it. */
-	struct wlr_output_mode *mode = wlr_output_preferred_mode(wlr_output);
+	struct wlr_output_mode *mode = wanted_mode(wlr_output);
 	if (mode != NULL) {
 		wlr_output_state_set_mode(&state, mode);
 	}
