@@ -217,6 +217,7 @@ int cmd_run(const struct cmd_ops *ops, void *ud, const char *line, char *out, si
 	if (IS("magnify")) { NEED(0); ops->magnify(ud); return reply(out, outn, 0, ""); }
 	if (IS("keymap-next")) { NEED(0); return reply(out, outn, ops->keymap_next(ud), "no keyboard"); }
 	if (IS("keymap")) { NEED(1); return reply(out, outn, ops->keymap(ud, w[2]), "unknown keyboard layout"); }
+	if (IS("strip")) { NEED(0); ops->toggle_strip(ud); return reply(out, outn, 0, ""); }
 	if (IS("tile")) { NEED(0); ops->toggle_tile(ud); return reply(out, outn, 0, ""); }
 	if (IS("close-window")) { NEED(0); ops->close_window(ud); return reply(out, outn, 0, ""); }
 	if (IS("move-window") || IS("resize-window") || IS("focus")) {

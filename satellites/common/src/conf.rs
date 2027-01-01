@@ -192,6 +192,7 @@ pub const ACTIONS: &[(&str, usize, usize, &str)] = &[
     ("maximize", 0, 0, "maximize or restore the focused window"),
     ("fullscreen", 0, 0, "fill the screen with the focused window, or restore it"),
     ("send-window", 1, 1, "send the focused window to star N"),
+    ("strip", 0, 0, "make this star a scrolling strip of columns, or stop"),
     ("tile", 0, 0, "tile or untile the windows of the star you are in"),
     ("help", 0, 0, "list every binding"),
     ("reload-config", 0, 0, "read seiza.kdl again"),

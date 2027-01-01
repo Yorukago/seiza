@@ -46,6 +46,7 @@ const WHAT: &[(&str, &str, &str)] = &[
     ("seiza cycle-window", "next window", "Windows"),
     ("seiza-help", "this help", "Apps"),
     ("seiza tile", "tile this star", "Windows"),
+    ("seiza strip", "scrolling columns in this star", "Windows"),
     ("seiza switch", "window switcher", "Windows"),
     ("seiza keymap-next", "switch the keyboard layout", "Session"),
     ("seiza-launcher --clip", "clipboard history", "Apps"),

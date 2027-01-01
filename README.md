@@ -182,6 +182,7 @@ licenses.
 | `Super+l` | launcher (`Tab` switches between list and stars) |
 | `Super+q` / `Super+m` / `Super+t` | close / maximize window, tile the star |
 | `Super+Tab` | window switcher |
+| `Super+Shift+n` | scrolling columns in this star; `Super+Ctrl+h`/`l` moves along them |
 | `Super+n`, `Super+1`...`9` | new star, fly to a star |
 | `Super+o` | overview |
 | `Super+s` / `Super+d` | settings / side panel |

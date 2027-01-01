@@ -608,8 +608,20 @@ static void op_toggle_tile(void *ud) {
 	struct tinywl_output *o = active_output(server);
 	struct star *s = o ? o->current_star : NULL;
 	if (s) {
+		s->strip = false;
 		s->tiled = star_tiled(s) ? -1 : 1;
 		tile_star(server, s);
+		persist_save(server);
+	}
+}
+
+static void op_toggle_strip(void *ud) {
+	struct tinywl_server *server = ud;
+	struct tinywl_output *o = active_output(server);
+	struct star *s = o ? o->current_star : NULL;
+	if (s) {
+		s->strip = !s->strip;
+		tile_star(server, s); /* leaving: back to tiled, or the windows stay where the strip had them */
 		persist_save(server);
 	}
 }
@@ -693,9 +705,13 @@ static void op_focus_dir(void *ud, int dx, int dy) {
 	if (!cur) {
 		return;
 	}
+	if (dx && cur->star && cur->star->strip && (best = strip_neighbour(cur, dx))) {
+		focus_toplevel(best); /* hidden columns have no place to be measured from */
+		return;
+	}
 	double best_d = 1e18;
 	wl_list_for_each(tl, &server->toplevels, link) {
-		if (tl == cur || tl_scratch(tl)) {
+		if (tl == cur || tl_scratch(tl) || tl->offstrip) {
 			continue;
 		}
 		double ox = tl->wx - cur->wx, oy = tl->wy - cur->wy;
@@ -862,5 +878,5 @@ const struct cmd_ops seiza_ops = {
 	op_move_window, op_resize_window, op_close_window, op_goto_star, op_help, op_focus_dir,
 	op_toggle_maximize, op_set_figure, op_rename_star, op_add_star_at, op_move_star, op_debug_windows, op_debug_pointer, op_toggle_link,
 	op_switcher, op_focus_window, op_toggle_tile, op_night, op_keymap, op_keymap_next, op_focus_output, op_magnify, op_scratch, op_window_rects,
-	op_toggle_fullscreen, op_send_window,
+	op_toggle_fullscreen, op_send_window, op_toggle_strip,
 };

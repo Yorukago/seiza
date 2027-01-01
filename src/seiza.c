@@ -332,6 +332,20 @@ static double drop_amount(struct tinywl_toplevel *tl) {
 	return tl->hidden ? e : 1 - e;
 }
 
+/* How far a strip column still is from its place, in world units. */
+static double slide_left(struct tinywl_toplevel *tl) {
+	if (tl->slide_t0 == 0) {
+		return 0;
+	}
+	const struct motion *m = &tl->server->motion;
+	double p = (mono_s() - tl->slide_t0) / m->open_secs;
+	if (p >= 1.0) {
+		tl->slide_t0 = 0;
+		return 0;
+	}
+	return tl->slide_dx * (1 - fmin(1.0, motion_bezier(m->open_c, p)));
+}
+
 static void scale_buffer(struct wlr_scene_buffer *sb, int sx, int sy, void *data) {
 	struct scale_arg *arg = data;
 	double z = arg->z;
@@ -418,7 +432,8 @@ void layout_toplevel(struct tinywl_toplevel *tl) {
 	float alpha = open_alpha(tl);
 	tl->faded = 1.0f - alpha;
 	double drop = drop_amount(tl); /* before the check: this is what ends a slide */
-	if (!tl->home || (tl->hidden && !tl->drop_t0)) { /* no output at all, or put away: nothing to draw */
+	double slide = slide_left(tl);
+	if (!tl->home || tl->offstrip || (tl->hidden && !tl->drop_t0)) { /* no output at all, or put away: nothing to draw */
 		tl->shot = (struct wlr_box){0};
 		wlr_scene_node_set_enabled(&tl->scene_tree->node, false);
 		return;
@@ -432,7 +447,7 @@ void layout_toplevel(struct tinywl_toplevel *tl) {
 	struct wlr_surface *surface = tl_surface(tl);
 	bool shown = surface && surface->mapped && !tl->home->overview;
 	struct wlr_box geo = tl_geometry(tl); /* the smaller window keeps its centre */
-	int px = offx + lround(tl->wx * z + (z - pz) * geo.width / 2), py = offy + lround(tl->wy * z + (z - pz) * geo.height / 2);
+	int px = offx + lround((tl->wx + slide) * z + (z - pz) * geo.width / 2), py = offy + lround(tl->wy * z + (z - pz) * geo.height / 2);
 	py -= lround(drop * (py - ob.y + geo.height * pz + BORDER_W + GLOW_REACH));
 	/* Where the window's geometry is in the layout, and how much of it is on its home output. */
 	struct cbox win = {px, py, lround(geo.width * pz), lround(geo.height * pz)}, home_box = {ob.x, ob.y, ob.width, ob.height}, vis;
@@ -643,6 +658,9 @@ void focus_toplevel(struct tinywl_toplevel *toplevel) {
 		update_border(tl);
 	}
 	ftl_sync_all(server);
+	if (toplevel->star && toplevel->star->strip) {
+		tile_star(server, toplevel->star); /* scroll it into view */
+	}
 }
 
 void keyboard_handle_modifiers(

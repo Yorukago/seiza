@@ -17,6 +17,7 @@ int persist_write(struct tinywl_server *server, const char *name, bool make_last
 		cs->y = s->cy;
 		cs->napps = s->napps;
 		cs->tiled = s->tiled;
+		cs->strip = s->strip;
 		/* (links are copied below) */
 		memcpy(cs->apps, s->apps, sizeof(cs->apps));
 	}
@@ -47,6 +48,7 @@ void persist_apply(struct tinywl_server *server, const struct constellation *c) 
 		struct star *s = star_create_at(server, c->stars[i].name, c->stars[i].x, c->stars[i].y);
 		s->napps = c->stars[i].napps;
 		s->tiled = c->stars[i].tiled;
+		s->strip = c->stars[i].strip;
 		memcpy(s->apps, c->stars[i].apps, sizeof(s->apps));
 	}
 	struct star *first = wl_container_of(server->stars.next, first, link);

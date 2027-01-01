@@ -109,6 +109,8 @@ struct star {
 	char apps[CSTAR_APPS_MAX][256]; /* remembered launch commands (never auto-launched) */
 	int napps;
 	int tiled; /* 0 follows the layout config, 1 tiled, -1 floating (Super+t) */
+	bool strip; /* a scrolling row of columns (Super+Shift+n); wins over `tiled`, which is kept for afterwards */
+	int strip_first; /* the leftmost column in view */
 };
 
 /* An X11 override-redirect window: a menu, a tooltip, a drop-down. The program places it itself,
@@ -292,6 +294,8 @@ struct tinywl_toplevel {
 	bool hidden; /* SEIZA: the scratch terminal, put away: still running, not drawn */
 	float faded;    /* 0 when fully shown; while it fades in, how much is still missing (the frame follows it) */
 	double open_t0; /* when it was mapped, while it is still fading in; 0 otherwise */
+	bool offstrip; /* a column scrolled out of its star's strip: not drawn, still focusable */
+	double slide_t0, slide_dx; /* a strip column gliding into place: since when (0: at rest), from how far */
 	double drop_t0; /* the scratch terminal: when it began sliding (down, or up if `hidden`); 0 when at rest */
 	double saved_wx, saved_wy; /* where it was, and how big, before it left mode 0 */
 	int saved_w, saved_h;
@@ -492,6 +496,7 @@ int config_changed(int fd, uint32_t mask, void *ud);
 void watch_config(struct tinywl_server *server);
 
 void tile_star(struct tinywl_server *server, struct star *s);
+struct tinywl_toplevel *strip_neighbour(struct tinywl_toplevel *cur, int dx); /* the next column that way, or NULL */
 void frames_all(struct tinywl_server *server);
 void update_border(struct tinywl_toplevel *tl);
 void frame_hole(struct wlr_scene_rect *border, struct wlr_scene_shadow *glow, int w, int h, int r);

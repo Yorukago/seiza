@@ -47,6 +47,7 @@ struct cmd_ops {
 	void (*window_rects)(void *ud);                  /* write the on-screen box of every window to $XDG_RUNTIME_DIR/seiza-rects, "x,y WxH" a line (for slurp -r) */
 	void (*toggle_fullscreen)(void *ud);             /* focused window */
 	int  (*send_window)(void *ud, int n);            /* focused window to star n (1-based) and fly there; -1 if no such star */
+	void (*toggle_strip)(void *ud);                  /* the star the camera is on becomes a scrolling strip, or stops being one */
 };
 
 /* Run one command line. `seiza <verb> [args]` goes to the ops table; any other

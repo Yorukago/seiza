@@ -73,6 +73,7 @@ const char KEYS_DEFAULT[] =
 	"Super+Shift+8 = seiza send-window 8\n"
 	"Super+Shift+9 = seiza send-window 9\n"
 	"Super+t       = seiza tile\n"
+	"Super+Shift+n = seiza strip\n"
 	"Super+F1      = seiza cycle-window\n"
 	"Super+Return  = kitty\n"
 	"XF86AudioRaiseVolume = wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+\n"
