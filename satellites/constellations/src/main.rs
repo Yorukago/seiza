@@ -296,9 +296,8 @@ smithay_client_toolkit::delegate_dispatch2!(Editor);
 
 /// The window at visibility `e`: the dimmed screen fades, the window slides up into place over it.
 fn frame(content: &Canvas, e: f32) -> Canvas {
-    let mut cv = Canvas { w: content.w, h: content.h, px: vec![0; content.w * content.h] };
-    cv.round_rect(0.0, 0.0, content.w as f32, content.h as f32, 0.0, rgba(palette().sky, 0.82 * e));
-    cv.over(&kit::appear(content, e, 0..content.h), 0, 0);
+    let mut cv = Canvas::filled(content.w, content.h, rgba(palette().sky, 0.82 * e));
+    kit::appear_onto(&mut cv, content, e, 0..content.h);
     cv
 }
 

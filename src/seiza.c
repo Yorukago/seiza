@@ -763,7 +763,7 @@ int main(int argc, char *argv[]) {
 		return ipc_client(argc, argv);
 	}
 	log_to_file();
-	wlr_log_init(WLR_DEBUG, NULL);
+	wlr_log_init(WLR_INFO, NULL); /* DEBUG logs two lines for every refused tearing flip: hundreds of MB while gaming */
 	char *startup_cmd = NULL;
 
 	int c;

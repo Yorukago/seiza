@@ -22,7 +22,7 @@ use std::{
     time::Duration,
 };
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Star {
     pub name: String,
     pub x: f64,

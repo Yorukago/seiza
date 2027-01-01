@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 serde_json = "1.0.154"
 fontdue = "0.9"
+ab_glyph = "0.2" # the Japanese fallback: fontdue parses every glyph of a CJK font up front
 libc = "0.2"
 kdl = "6"
 ttf-parser = "0.25" # the colour emoji strikes of Noto Color Emoji

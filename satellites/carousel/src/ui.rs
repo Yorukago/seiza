@@ -3,7 +3,7 @@
 
 use seiza_common::{
     constellation::Constellation,
-    draw::{load_font, Canvas, Rgba, Text},
+    draw::{shared_font, Canvas, Rgba, Text},
     kit,
     palette::{palette, rgba},
 };
@@ -92,7 +92,7 @@ impl Ui {
     pub fn new(mut cards: Vec<Constellation>, current: String, current_star: String) -> Ui {
         cards.sort_by(|a, b| a.name.cmp(&b.name));
         let sel = cards.iter().position(|c| c.name == current).unwrap_or(0);
-        let font = load_font();
+        let font = shared_font();
         Ui {
             cards,
             current,

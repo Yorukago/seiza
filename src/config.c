@@ -94,7 +94,7 @@ void night_output(struct wlr_output *o) {
 	wlr_output_state_init(&st);
 	wlr_output_state_set_color_transform(&st, g_night_tr);
 	if (!wlr_output_commit_state(o, &st)) {
-		wlr_log(WLR_DEBUG, "night light: %s refused the colour table", o->name);
+		wlr_log(WLR_ERROR, "night light: %s refused the colour table", o->name);
 	}
 	wlr_output_state_finish(&st);
 }
