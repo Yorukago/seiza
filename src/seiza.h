@@ -515,6 +515,7 @@ struct tinywl_output *overview_output(struct tinywl_server *server); /* the one 
 void output_box(const struct tinywl_output *o, struct wlr_box *box); /* in the layout */
 void output_half(const struct tinywl_output *o, double *hx, double *hy); /* half its size: the screen centre */
 void star_corner(const struct tinywl_output *o, const struct star *s, double *x, double *y); /* the world point at a screen's top-left when centred on s */
+void star_fit(struct tinywl_toplevel *tl);
 void star_cascade(struct tinywl_toplevel *tl, int n); /* place the n-th window of its star */
 void cursor_world(struct tinywl_output *o, struct tinywl_server *server, double *wx, double *wy); /* the cursor in world coordinates */
 void persist_startup(struct tinywl_server *server);

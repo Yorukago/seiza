@@ -152,12 +152,28 @@ void star_corner(const struct tinywl_output *o, const struct star *s, double *x,
 	*y = s->cy - hy;
 }
 
+/* A window too big for its cascade step is centred in the usable area instead of hanging off the right or bottom. */
+void star_fit(struct tinywl_toplevel *tl) {
+	struct wlr_box g = tl_geometry(tl);
+	const struct tinywl_output *o = tl->home;
+	if (!o || !o->usable.width || g.width <= 0 || g.height <= 0) {
+		return; /* no size before the first commit */
+	}
+	double x, y;
+	star_corner(o, tl->star, &x, &y);
+	x += o->usable.x - o->full.x;
+	y += o->usable.y - o->full.y;
+	tl->wx = fmin(tl->wx, x + (o->usable.width - g.width) / 2.0);
+	tl->wy = fmin(tl->wy, y + fmax(0, (o->usable.height - g.height) / 2.0)); /* never up under the bar */
+}
+
 /* The n-th window of a star opens a step down and right of the one before, on screen and inside the territory. */
 void star_cascade(struct tinywl_toplevel *tl, int n) {
 	double x, y;
 	star_corner(tl->home, tl->star, &x, &y);
 	tl->wx = fmax(x, tl->star->cx - STAR_W / 2.0) + 60 + 40 * (n % 8);
 	tl->wy = fmax(y, tl->star->cy - STAR_H / 2.0) + 60 + 40 * (n % 8);
+	star_fit(tl);
 }
 
 void cursor_world(struct tinywl_output *o, struct tinywl_server *server, double *wx, double *wy) {

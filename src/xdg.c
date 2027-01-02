@@ -49,6 +49,8 @@ void xdg_toplevel_map(struct wl_listener *listener, void *data) {
 	if (tl_scratch(toplevel)) {
 		scratch_place(toplevel);
 	} else {
+		star_fit(toplevel); /* its size is only known now */
+		layout_toplevel(toplevel);
 		rules_apply(toplevel);
 	}
 	tile_star(toplevel->server, toplevel->star);
